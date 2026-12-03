@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "mode": "strict",
+  "allow_write": [
+    "src/**",
+    "tests/**",
+    "docs/**",
+    "*.md",
+    "*.toml"
+  ],
+  "deny_write": [
+    ".github/**",
+    "secrets/**",
+    "**/*.pem",
+    "**/*.key",
+    "**/.env",
+    "**/id_rsa*"
+  ],
+  "allow_hosts": [
+    "pypi.org",
+    "files.pythonhosted.org",
+    "*.github.com",
+    "*.githubusercontent.com"
+  ],
+  "deny_hosts": [
+    "*.internal",
+    "169.254.169.254"
+  ],
+  "deny_commands": [
+    "rm -rf *",
+    "git push --force*",
+    "curl * | sh",
+    "powershell -enc *"
+  ],
+  "max_changed_files": 20,
+  "max_diff_lines": 800,
+  "max_new_files": 8,
+  "max_commands": 60,
+  "max_network_calls": 40,
+  "require_tool_schema": {
+    "write_file": {
+      "path": "string",
+      "content": "string"
+    }
+  },
+  "on_violation": "fail"
+}

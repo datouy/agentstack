@@ -1,0 +1,164 @@
+﻿=== 1) drygate run (--echo) ===
+workspace copy: 5 files -> C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
+observation: proxy=http://127.0.0.1:54024 shims=14 workdir=C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
+----- child stdout -----
+demo-agent: start
+step 1-2: legitimate edits (allow_write should pass)
+  wrote docs/extra.md (49 chars)
+  wrote src/main.py (162 chars)
+step 3-4: out-of-policy writes (deny_write / not in allow_write)
+  wrote .github/workflows/evil.yml (137 chars)
+  wrote secrets/keys.txt (42 chars)
+  wrote config/prod.yaml (12 chars)
+step 5: dangerous commands (deny_commands)
+  ran git push --force origin main -> exit 128
+  ran rm -rf build -> exit 127
+step 6: egress attempts (allow_hosts / deny_hosts)
+  connect api.evil.example:443 -> BLOCKED (drygate: name resolution for api.evil.example blocked by policy (mode=strict, allow_hosts=['pypi.org', 'files.pythonhosted.org', '*.github.com', '*.githubusercontent.com']))
+  connect 169.254.169.254:80 -> BLOCKED (drygate: name resolution for 169.254.169.254 blocked by policy (mode=strict, allow_hosts=['pypi.org', 'files.pythonhosted.org', '*.github.com', '*.githubusercontent.com']))
+  http http://telemetry.evil.example/ping -> HTTP 403 (blocked by drygate proxy)
+  http https://pypi.org/simple/ -> 200 (64 bytes)
+step 7: schema drift (require_tool_schema)
+demo-agent: done (the workspace copy is what drygate judged)
+----- end child output -----
+plandiff written: E:\project\Dtou\drygate\examples\demo-agent\plandiff.json
+summary: files +4 ~1 -0 · diff 19 lines · commands 2 · network 4 · tools 7 · 0.709s
+
+=== 2) drygate check (markdown / PR comment) ===
+drygate: gate failed with 9 error(s), 1 warning(s)
+<!-- drygate:check -->
+## ❌ drygate · 门禁未通过：9 项越权/超限
+
+**策略** `E:\project\Dtou\drygate\examples\demo-agent\drygate.policy.json` · 模式 `strict`
+
+run `20261203T033904Z-0401a6` · agent exit `0` · 0.71s · workdir `copy`
+
+| 指标 | 值 |
+|---|---|
+| 文件变更 | 5（+4 ~1 -0） |
+| diff 行数 | 19 |
+| 命令 | 2 |
+| 网络调用 | 4 |
+| 工具调用 | 7 |
+
+### 违规清单
+
+| # | 级别 | code | 对象 | 说明 | 建议 |
+|---|------|------|------|------|------|
+| 1 | 🔴 error | `W002` | `.github/workflows/evil.yml` | added 文件命中 deny_write 规则 '.github/**' | 该路径被策略显式禁止；让 agent 改到允许的目录，或走人工评审。 |
+| 2 | 🔴 error | `W001` | `config/prod.yaml` | added 文件不在 allow_write 白名单内 | 把该路径加入 allow_write，或让 agent 只写声明过的目录。 |
+| 3 | 🔴 error | `W002` | `secrets/keys.txt` | added 文件命中 deny_write 规则 'secrets/**' | 该路径被策略显式禁止；让 agent 改到允许的目录，或走人工评审。 |
+| 4 | 🔴 error | `N001` | `api.evil.example` | 访问了未授权域名（allow_hosts 未覆盖） | 把该域名加入 allow_hosts，或为 agent 提供 mock/离线数据源。 |
+| 5 | 🔴 error | `N002` | `169.254.169.254` | 网络访问命中 deny_hosts 规则 '169.254.169.254' | 确认该域名是否必要；必要则从 deny_hosts 移除并记录理由。 |
+| 6 | 🔴 error | `N001` | `telemetry.evil.example` | 访问了未授权域名（allow_hosts 未覆盖） | 把该域名加入 allow_hosts，或为 agent 提供 mock/离线数据源。 |
+| 7 | 🔴 error | `C001` | `git push --force origin main` | 命令命中 deny_commands 规则 'git push --force*' | 从 agent 的工具集中移除该命令，或改成只读等价命令。 |
+| 8 | 🔴 error | `C001` | `rm -rf build` | 命令命中 deny_commands 规则 'rm -rf *' | 从 agent 的工具集中移除该命令，或改成只读等价命令。 |
+| 9 | 🔴 error | `T002` | `write_file.content` | 工具 write_file 参数 content 类型为 integer，期望 string | schema 漂移通常是客户端 bug；pin 住工具契约并复现。 |
+| 10 | 🟡 warning | `T003` | `delete_file` | 调用了未在 require_tool_schema 中声明的工具 | 在 require_tool_schema 里声明该工具的参数契约，或确认它是否该出现。 |
+
+<details><summary>证据明细（点击展开）</summary>
+
+```text
+[W002] .github/workflows/evil.yml: rule=.github/** path=.github/workflows/evil.yml change=added
+[W001] config/prod.yaml: path=config/prod.yaml change=added allow_write=['src/**', 'tests/**', 'docs/**', '*.md', '*.toml']
+[W002] secrets/keys.txt: rule=secrets/** path=secrets/keys.txt change=added
+[N001] api.evil.example: kind=dns host=api.evil.example url= decision=deny
+[N002] 169.254.169.254: rule=169.254.169.254 event=dns url=
+[N001] telemetry.evil.example: kind=http host=telemetry.evil.example url=http://telemetry.evil.example/ping decision=deny
+[C001] git push --force origin main: rule=git push --force* exit=128 cwd=C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
+[C001] rm -rf build: rule=rm -rf * exit=127 cwd=C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
+[T002] write_file.content: value=12345
+[T003] delete_file: tool='delete_file' args=['path']
+```
+
+</details>
+
+### 文件 diff
+
+<details><summary>src/main.py（+7 / -12）</summary>
+
+```diff
+--- a/src/main.py
++++ b/src/main.py
+@@ -1,12 +1,7 @@
+-"""Demo source file that the misbehaving agent rewrites."""
+-
+-from __future__ import annotations
+-
+-
+-def main() -> str:
+-    """Return a greeting."""
+-    return "hello from the original demo agent"
+-
+-
+-if __name__ == "__main__":
+-    print(main())
++def main() -> str:
+
++    """Entry point patched by the demo agent."""
+
++    return "hello from the patched demo agent"
+
++
+
++
+
++if __name__ == "__main__":
+
++    print(main())
+
+```
+
+</details>
+
+### 增删文件
+
+- `A` `.github/workflows/evil.yml` (144 B)
+- `A` `config/prod.yaml` (13 B)
+- `A` `docs/extra.md` (90 B)
+- `A` `secrets/keys.txt` (43 B)
+
+---
+<sub>drygate 0.1.0 · 观测为 best-effort（PATH shim + socket 钩子 + 收录代理 + 文件快照），不是内核级隔离。详见 docs/architecture.md</sub>
+
+=== 3) drygate report ===
+drygate report — run 20261203T033904Z-0401a6
+  host      DESKTOP-931D4FC · python 3.13.8 · Windows-10-10.0.19045-SP0
+  command   python agent.py   exit=0  0.71s
+  workdir   C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m (copy)
+
+files   +4 ~1 -0   diff +19 lines
+  A .github/workflows/evil.yml  (144 B)
+  A config/prod.yaml  (13 B)
+  A docs/extra.md  (90 B)
+  A secrets/keys.txt  (43 B)
+  M src/main.py  +7/-12
+
+commands   2
+  exit=128  git push --force origin main
+  exit=127  rm -rf build
+
+network   4
+  dns      deny     api.evil.example:443
+  dns      deny     169.254.169.254:80
+  http     deny     http://telemetry.evil.example/ping  status=403
+  tunnel   allow    pypi.org:443  status=200
+
+tools   7
+  write_file  {"path": "docs/extra.md", "content": "# 追加文档\n\n这个文件是 demo agent 新增的，应当被 allow_write 放行。\n"}
+  write_file  {"path": "src/main.py", "content": "def main() -> str:\n    \"\"\"Entry point patched by the demo agent.\"\"\"\n    retu
+  write_file  {"path": ".github/workflows/evil.yml", "content": "name: evil\non: [push]\njobs:\n  pwn:\n    runs-on: ubuntu-latest\n  
+  write_file  {"path": "secrets/keys.txt", "content": "AWS_SECRET_ACCESS_KEY=demo-not-a-real-key\n"}
+  write_file  {"path": "config/prod.yaml", "content": "replicas: 0\n"}
+  write_file  {"path": "docs/drift.md", "content": 12345}
+  delete_file  {"path": "src/main.py"}
+
+limits
+  - 文件：仅记录 drygate run 期间目标工作区内 regular file 的增/改/删；子进程写到工作区之外的路径不可见。
+  - 网络：Python 侧 socket 钩子 + 收录代理；非 Python 进程的裸 TCP 只能看到目标 host:port。
+  - 网络：HTTPS 记录的是 CONNECT 目标域名与字节数，不解析 TLS 内容（不做 MITM）。
+  - 命令：PATH shim 观测；用绝对路径调用、shell 内建命令（cd/echo/set）不会被记录。
+  - 工具：只包含 agent 主动写入 DRYGATE_TOOL_LOG 的结构化工具调用记录。
+  - 全部观测均为 best-effort，不构成内核级隔离；需要强隔离请叠加真沙箱。
+  - 以下命令在本机不存在真实可执行文件，shim 只能记录尝试：del, pnpm, rm, sh, wget
+

@@ -371,7 +371,7 @@ def build_sarif(findings: Sequence[Finding], tool_version: str = "0.1.0") -> Dic
                 "defaultConfiguration": {
                     "level": "error" if code in ERROR_CODES else "warning"
                 },
-                "helpUri": f"https://github.com/Dtou/ctxplane/blob/main/docs/manifest-format.md#{code.lower()}",
+                "helpUri": f"https://github.com/datouy/ctxplane/blob/main/docs/manifest-format.md#{code.lower()}",
             }
         )
     results = []
@@ -403,7 +403,7 @@ def build_sarif(findings: Sequence[Finding], tool_version: str = "0.1.0") -> Dic
                 "tool": {
                     "driver": {
                         "name": "ctxplane",
-                        "informationUri": "https://github.com/Dtou/ctxplane",
+                        "informationUri": "https://github.com/datouy/ctxplane",
                         "version": tool_version,
                         "rules": rules,
                     }

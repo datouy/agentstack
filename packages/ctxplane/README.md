@@ -4,7 +4,7 @@
 
 > 一句话：别的工具回答「这个包多大」，ctxplane 回答「**谁让包变大、哪条规则该裁、这轮重发了多少、下一棒 agent 继承哪份约束**」。
 
-[![CI](https://github.com/Dtou/ctxplane/actions/workflows/ci.yml/badge.svg)](https://github.com/Dtou/ctxplane/actions/workflows/ci.yml)
+[![CI](https://github.com/datouy/ctxplane/actions/workflows/ci.yml/badge.svg)](https://github.com/datouy/ctxplane/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg)](#只依赖标准库)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)

@@ -12,7 +12,7 @@ Only the Python standard library is used.
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 #: Machine readable identifiers used across manifest / handoff / SARIF output.
 MANIFEST_SCHEMA = "ctxplane/manifest/v1"

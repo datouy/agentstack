@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/runtime%20deps-0-brightgreen.svg)](#只依赖标准库)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-157%20passing-brightgreen.svg)](#测试)
+[![Tests](https://img.shields.io/badge/tests-163%20passing-brightgreen.svg)](#测试)
 
 ---
 
@@ -181,6 +181,9 @@ ctx --version
 # 4) 或者显式给 PYTHONPATH（等价于方式 1 的显式版）
 PYTHONPATH=src python -m ctxplane lint
 ```
+
+> **PyPI 上还没有 `ctxplane`**（名字查过是空的，发布流程还没走）。现在请用上面四种方式之一；
+> 发布后会加上 `pip install ctxplane`，版本节奏见 [CHANGELOG.md](CHANGELOG.md)。
 
 在**你自己的仓库里**：
 
@@ -362,7 +365,7 @@ GitHub Actions 里最小可用：
 python -m unittest discover -s tests -t .
 ```
 
-157 个用例，覆盖 front-matter 解析、指令归一化与极性反转、冲突正/反例、过期路径与命令、vague、重复、预算、measure 归因与重复率、transcript 宽松解析、gate 三种格式（SARIF 是合法 JSON 2.1.0、JUnit 是合法 XML）、handoff、explain 过滤与裁剪、CLI 端到端（含 `python -m ctxplane` 与 `python run.py` 两条零安装路径）。
+163 个用例，覆盖 front-matter 解析、指令归一化与极性反转、冲突正/反例、过期路径与命令、vague、重复、预算、measure 归因与重复率、transcript 宽松解析、gate 三种格式（SARIF 是合法 JSON 2.1.0、JUnit 是合法 XML）、handoff、explain 过滤与裁剪、CLI 端到端（含 `python -m ctxplane` 与 `python run.py` 两条零安装路径）以及 CLI 错误边界（`--debug`）。
 
 ---
 

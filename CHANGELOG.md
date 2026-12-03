@@ -11,6 +11,17 @@ versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - 更多 transcript 适配器（aider、Cline、Cursor），保持零依赖的宽松解析
 - `ctx build --write-native`：把 manifest 单向生成为各工具原生格式并对比落盘内容
 
+## [0.1.1] - 2026-12-03
+
+### Changed
+- CLI 错误边界：可预期的错误（缺文件 / 坏 JSON / 参数不成立）输出一行可操作的说明 +
+  退出码 2；未预期异常打印 `internal error` 并同样以 2 退出（不会让 CI 把崩溃误读成
+  「有违规」）；`--debug` 才打印完整 traceback。
+
+### Added
+- `tests/test_cli_errors.py`（4 条）：`--debug` 开关、未预期异常不出 traceback、
+  缺文件时给出 `找不到文件: <path>`。
+
 ## [0.1.0] - 2026-05-01
 
 ### Added

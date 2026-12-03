@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ctxplane"
-version = "0.1.0"
+version = "0.1.1"
 description = "Agent Context Control Plane: compile AGENTS.md / CLAUDE.md / GEMINI.md / .cursor rules / skills / MCP / ADR / repo-map into one context.manifest.json, lint cross-tool semantic conflicts and drift, attribute tokens by semantic source, account for runtime tokens per agent/subagent, and gate CI on budget."
 readme = "README.md"
 requires-python = ">=3.10"

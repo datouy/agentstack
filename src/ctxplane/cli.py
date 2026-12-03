@@ -363,6 +363,8 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="docs: docs/architecture.md and docs/manifest-format.md",
     )
     parser.add_argument("--version", action="version", version=f"ctxplane {__version__}")
+    parser.add_argument("--debug", action="store_true",
+                        help="出错时打印完整 traceback（默认只给一行可操作的错误）")
     sub = parser.add_subparsers(dest="command", metavar="<command>")
 
     p_init = sub.add_parser("init", help="write context.manifest.json + context.budget.json templates")
@@ -469,14 +471,36 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if func is None:  # pragma: no cover - defensive
         parser.print_help()
         return 2
+    debug = bool(getattr(args, "debug", False))
     try:
         return int(func(args))
     except KeyboardInterrupt:  # pragma: no cover - interactive only
         print("ctxplane: interrupted", file=sys.stderr)
         return 2
     except (OSError, ValueError) as exc:
-        print(f"ctxplane: {exc}", file=sys.stderr)
+        if debug:
+            raise
+        print(f"ctxplane: {_describe_error(exc)}", file=sys.stderr)
         return 2
+    except Exception as exc:  # noqa: BLE001 - 最后一道边界，避免裸 traceback
+        if debug:
+            raise
+        print(f"ctxplane: internal error: {exc.__class__.__name__}: {exc}", file=sys.stderr)
+        print("ctxplane: 加 --debug 可看完整 traceback；若确认是 bug，请附上复现命令提 issue",
+              file=sys.stderr)
+        return 2
+
+
+def _describe_error(exc: BaseException) -> str:
+    """把常见异常翻成一句用户能照着改的话。"""
+    if isinstance(exc, FileNotFoundError):
+        target = exc.filename or (exc.args[0] if exc.args else "")
+        return f"找不到文件: {target}"
+    if isinstance(exc, PermissionError):
+        target = exc.filename or (exc.args[0] if exc.args else "")
+        return f"没有权限访问: {target}"
+    text = str(exc).strip()
+    return text or exc.__class__.__name__
 
 
 if __name__ == "__main__":  # pragma: no cover

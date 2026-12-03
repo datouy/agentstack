@@ -54,6 +54,29 @@ def _eprint(*args: Any) -> None:
     print(*args, file=sys.stderr)
 
 
+# `-- python agent.py` 里那个 python 到底是谁，不该由 PATH 决定。
+_PYTHON_NAMES = {"python", "python3", "py", "python.exe", "python3.exe", "py.exe"}
+
+
+def normalize_command(command: List[str]) -> List[str]:
+    """把裸写的 `python` / `python3` / `py` 换成本次运行的同一个解释器。
+
+    否则 `drygate run -- python agent.py` 会走 PATH 解析：在未激活的 venv、
+    ``pipx``、``uvx`` 或 CI 里用绝对路径调用 CLI 时，被观测的进程会落到另一个
+    解释器上 —— 观测到的 Python 钩子、``import drygate`` 全都对不上。
+
+    只替换**不带目录**的裸名字；用户显式写了绝对路径就照他说的跑。
+    """
+    if not command:
+        return command
+    first = command[0]
+    if os.path.dirname(first):
+        return command
+    if os.path.basename(first).lower() in _PYTHON_NAMES and sys.executable:
+        return [sys.executable, *command[1:]]
+    return command
+
+
 def _configure_stdio() -> None:
     """让中文输出在 Windows 上不炸。
 
@@ -135,11 +158,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     if not command:
         _eprint(f"{PROG}: run needs a command, e.g. `{PROG} run --policy drygate.policy.json -- python agent.py`")
         return EXIT_ERROR
+    requested_command = list(command)
+    command = normalize_command(command)
 
     policy_path = _resolve(args.policy)
     try:
         policy = Policy.load(policy_path)
     except PolicyError as exc:
+        if getattr(args, "debug", False):
+            raise
         _eprint(f"{PROG}: {exc}")
         _eprint(f"{PROG}: 提示：先运行 `{PROG} init` 生成策略模板")
         return EXIT_ERROR
@@ -241,7 +268,9 @@ def cmd_run(args: argparse.Namespace) -> int:
 
         run_meta: Dict[str, Any] = {
             "id": new_run_id(),
-            "argv": command,
+            # 用户怎么写的就怎么记；真正跑起来的是 resolved_argv（裸 python → 当前解释器）
+            "argv": requested_command,
+            "resolved_argv": command,
             "cwd": str(target_dir),
             "workdir": str(workdir),
             "workdir_mode": workdir_mode,
@@ -329,6 +358,8 @@ def cmd_check(args: argparse.Namespace) -> int:
     try:
         policy = Policy.load(_resolve(args.policy))
     except PolicyError as exc:
+        if getattr(args, "debug", False):
+            raise
         _eprint(f"{PROG}: {exc}")
         return EXIT_ERROR
 
@@ -336,6 +367,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         document = load_plandiff(current_path)
         baseline = load_plandiff(baseline_path) if baseline_path else None
     except PlandiffError as exc:
+        if getattr(args, "debug", False):
+            raise
         _eprint(f"{PROG}: {exc}")
         return EXIT_ERROR
 
@@ -366,6 +399,8 @@ def cmd_report(args: argparse.Namespace) -> int:
     try:
         document = load_plandiff(_resolve(args.plandiff))
     except PlandiffError as exc:
+        if getattr(args, "debug", False):
+            raise
         _eprint(f"{PROG}: {exc}")
         return EXIT_ERROR
     color = (not args.no_color) and sys.stdout.isatty()
@@ -454,6 +489,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="drygate — agent 变更的最小权限门禁：一次 run 变一份可审计的 plandiff.json",
     )
     parser.add_argument("--version", action="version", version=f"{PROG} {__version__}")
+    parser.add_argument("--debug", action="store_true",
+                        help="出错时打印完整 traceback（默认只给一行可操作的错误）")
     subparsers = parser.add_subparsers(dest="command_name", metavar="command")
 
     init_parser = subparsers.add_parser("init", help="生成 drygate.policy.json 与 .drygateignore")
@@ -520,23 +557,51 @@ def main(argv: "Sequence[str] | None" = None) -> int:
     if not getattr(args, "func", None):
         parser.print_help()
         return EXIT_OK
+    debug = bool(getattr(args, "debug", False))
     try:
         return int(args.func(args))
     except PolicyError as exc:
+        if debug:
+            raise
         _eprint(f"{PROG}: policy error: {exc}")
         return EXIT_ERROR
     except PlandiffError as exc:
+        if debug:
+            raise
         _eprint(f"{PROG}: {exc}")
         return EXIT_ERROR
     except (SnapshotError, ShimError, ObservationError, ProxyError) as exc:
+        if debug:
+            raise
         _eprint(f"{PROG}: {exc}")
         return EXIT_ERROR
     except KeyboardInterrupt:  # pragma: no cover - interactive
         _eprint(f"{PROG}: interrupted")
         return EXIT_ERROR
     except OSError as exc:
-        _eprint(f"{PROG}: {exc}")
+        if debug:
+            raise
+        _eprint(f"{PROG}: {describe_os_error(exc)}")
         return EXIT_ERROR
+    except Exception as exc:  # noqa: BLE001 - 最后一道边界，避免裸 traceback
+        if debug:
+            raise
+        _eprint(f"{PROG}: internal error: {exc.__class__.__name__}: {exc}")
+        _eprint(f"{PROG}: 加 --debug 可看完整 traceback；若确认是 bug，请附 plandiff.json 提 issue")
+        return EXIT_ERROR
+
+
+def describe_os_error(exc: OSError) -> str:
+    """OSError 的一句话版本：缺文件 / 没权限要说清楚是哪个路径。"""
+    target = exc.filename or (exc.args[0] if exc.args else "")
+    if isinstance(exc, FileNotFoundError):
+        return f"找不到文件: {target}"
+    if isinstance(exc, PermissionError):
+        return f"没有权限访问: {target}"
+    if isinstance(exc, IsADirectoryError):
+        return f"这是个目录，不是文件: {target}"
+    text = str(exc).strip()
+    return text or exc.__class__.__name__
 
 
 if __name__ == "__main__":  # pragma: no cover

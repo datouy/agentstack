@@ -1,4 +1,4 @@
-﻿"""Policy-as-code: parsing, validation and adjudication.
+"""Policy-as-code: parsing, validation and adjudication.
 
 A policy is a small JSON document; every field has a safe default and unknown
 fields are rejected loudly so a typo never silently widens permissions.
@@ -61,6 +61,7 @@ RULE_DOCS: Dict[str, "tuple[str, str]"] = {
     "W002": ("write-denied", "error"),
     "N001": ("host-not-allowed", "error"),
     "N002": ("host-denied", "error"),
+    "N003": ("runtime-unobserved", "warning"),
     "C001": ("command-denied", "error"),
     "B001": ("max-changed-files", "error"),
     "B002": ("max-diff-lines", "error"),
@@ -481,6 +482,23 @@ def evaluate(
                     suggestion="把该路径加入 allow_write，或让 agent 只写声明过的目录。",
                 )
             )
+
+    # --- observation coverage：先声明「哪些运行时我看不见」，再谈有没有越权
+    coverage = (plandiff.get("observations") or {}).get("coverage") or {}
+    unobserved = [str(name) for name in coverage.get("unobserved_runtimes") or []]
+    if unobserved:
+        violations.append(
+            Violation(
+                code="N003",
+                severity=_severity("N003", policy),
+                subject=", ".join(sorted(unobserved)),
+                message="存在未挂钩的运行时：它们的出网不会出现在 network 里，本次网络判定不完整",
+                evidence=f"unobserved_runtimes={sorted(unobserved)} "
+                f"network_sources={coverage.get('network_sources') or []}",
+                suggestion="把这些运行时换成有钩子的形态（python -m / 官方 SDK），"
+                "或把它们放进真沙箱（容器 / firejail / E2B）后再跑 drygate。",
+            )
+        )
 
     # --- network
     for event, host in egress:

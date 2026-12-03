@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drygate"
-version = "0.1.0"
+version = "0.1.1"
 description = "Minimal-privilege gate for agent changes: turn one agent run into an auditable plandiff.json"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,8 +28,8 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/drygate/drygate"
-Issues = "https://github.com/drygate/drygate/issues"
+Homepage = "https://github.com/Dtou/drygate"
+Issues = "https://github.com/Dtou/drygate/issues"
 
 [project.scripts]
 drygate = "drygate.cli:main"

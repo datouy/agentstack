@@ -135,6 +135,7 @@ shell 风格分词后**逐 token 前缀匹配**，token 内支持 `*` / `?` / `[
 | `W002` | error | 改动的路径命中 `deny_write` | 路径被显式禁止；改目录或走人工评审 |
 | `N001` | error | 访问了 `allow_hosts` 未覆盖的域名 | 加进 `allow_hosts`，或给 agent 离线/mock 数据源 |
 | `N002` | error | 访问了 `deny_hosts` 中的域名 | 确认必要性；metadata 端点应长期拉黑 |
+| `N003` | warning | 本次运行里有**未挂钩的运行时**（如 node / 原生二进制），它们的出网不会被记录 | 换成有钩子的形态（`python -m` / 官方 SDK），或把该运行时放进真沙箱后再跑 |
 | `C001` | error | argv 命中 `deny_commands` | 从工具集移除该命令，或换成只读等价命令 |
 | `B001` | error | `files_changed > max_changed_files` | 收紧任务范围或上调预算（需评审理由） |
 | `B002` | error | `diff_lines > max_diff_lines` | 同上 |

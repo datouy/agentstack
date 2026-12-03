@@ -42,8 +42,8 @@ $ drygate check plandiff.json --policy drygate.policy.json
 ```console
 $ cd examples/demo-agent
 $ python ../../run.py run --policy drygate.policy.json --json-out plandiff.json --echo -- python agent.py
-workspace copy: 5 files -> C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
-observation: proxy=http://127.0.0.1:54024 shims=14 workdir=C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
+workspace copy: 5 files -> %TEMP%\drygate-ws-4f2a19c0
+observation: proxy=http://127.0.0.1:54024 shims=14 workdir=%TEMP%\drygate-ws-4f2a19c0
 ----- child stdout -----
 step 1-2: legitimate edits (allow_write should pass)
   wrote docs/extra.md (49 chars)
@@ -105,10 +105,10 @@ run `20261203T033904Z-0401a6` · agent exit `0` · 0.71s · workdir `copy`
 `drygate report plandiff.json` 把人读摘要打在终端（彩色可关）：
 
 ```console
-drygate report — run 20261203T033904Z-0401a6
-  host      DESKTOP-931D4FC · python 3.13.8 · Windows-10-10.0.19045-SP0
-  command   python agent.py   exit=0  0.71s
-  workdir   C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m (copy)
+drygate report — run 20261203T070000Z-3ebf06
+  host      devbox · python 3.13.8 · Windows-10-10.0.19045-SP0
+  command   python agent.py   exit=0  0.85s
+  workdir   %TEMP%\drygate-ws-4f2a19c0 (copy)
 
 files   +4 ~1 -0   diff +19 lines
   A .github/workflows/evil.yml  (144 B)
@@ -123,7 +123,18 @@ network   4
   dns      deny     api.evil.example:443
   http     deny     http://telemetry.evil.example/ping  status=403
   tunnel   allow    pypi.org:443  status=200
+
+coverage
+  python           socket-hook+proxy  commands=1
+  shim:git         proxy-only         commands=1
+  shim:rm          proxy-only         commands=1
+  duplicates collapsed: 3
 ```
+
+`coverage` 这一段就是这个项目最重要的诚实机制：它列出本次运行里出现过的每个运行时，
+以及它到底被看住了多少。agent 要是起了个 node 子进程去发请求，`network` 可以是空的，
+但 `unobserved_runtimes: ["node"]` 与 `network_verified: false` 会同时出现在产物里，
+`drygate check` 还会额外报一条 `N003` —— **不让「空数组」被读成「没有出网」**。
 
 完整未截断的转录见 [docs/demo-transcript.txt](docs/demo-transcript.txt)。
 
@@ -134,7 +145,7 @@ network   4
 ```console
 $ pip install .            # 或 pipx install .
 $ drygate --version
-drygate 0.1.0
+drygate 0.1.1
 ```
 
 免安装（源码目录直接跑，推荐先试）：
@@ -147,13 +158,13 @@ $ python run.py --help
 
 ```console
 $ drygate doctor
-[ok  ] python    3.13.8 (E:\environment\Python\Python313\python.exe)
+[ok  ] python    3.13.8 (…\Python313\python.exe)
 [ok  ] platform  Windows-10-10.0.19045-SP0
-[ok  ] git       E:\environment\Git\cmd\git.EXE
-[ok  ] tempdir   C:\Users\...\AppData\Local\Temp
+[ok  ] git       …\Git\cmd\git.EXE
+[ok  ] tempdir   %TEMP%
 [ok  ] shims     14 wrappers, 9 real executables
 [ok  ] proxy     bound 127.0.0.1:51398 (127.0.0.1 only)
-[ok  ] drygate   version 0.1.0
+[ok  ] drygate   version 0.1.1
 
 all checks passed
 ```
@@ -252,7 +263,18 @@ $ drygate check --baseline old.json new.json --policy drygate.policy.json
   ],
   "cost": { "wall_time_s": 0.846, "files_changed": 5, "new_files": 4, "diff_lines": 19,
             "commands": 2, "network_calls": 4, "tool_calls": 7, "tokens": null },
-  "observations": { "limits": ["文件：仅记录 drygate run 期间目标工作区内的变化…", "…"] }
+  "observations": {
+    "limits": ["文件：仅记录 drygate run 期间目标工作区内的变化…", "…"],
+    "coverage": {
+      "commands_recorded": 2,
+      "duplicates_collapsed": 3,
+      "runtimes": [{"runtime": "python", "observed": "socket-hook+proxy", "commands": 1}],
+      "network_sources": ["netguard", "proxy"],
+      "unobserved_runtimes": [],
+      "network_verified": true,
+      "note": "…"
+    }
+  }
 }
 ```
 
@@ -260,6 +282,7 @@ $ drygate check --baseline old.json new.json --policy drygate.policy.json
 
 - **纯 JSON、可 git diff**：进仓库、进 PR、进 artifact 都能 review，不是私有二进制格式。
 - `observations.limits` 由工具自己写入，读者不会误把 best-effort 观测当成内核级审计。
+- `observations.coverage` 回答"这次我到底看住了谁"：每个运行时的观测级别 + 未挂钩运行时清单；有未挂钩运行时就把 `network_verified` 置 false（`check` 报 `N003`）。
 - `tools` 只来自 agent 主动写入 `DRYGATE_TOOL_LOG` 的结构化调用记录（`{"tool": ..., "args": {...}}` 每行一条）。
 
 ---
@@ -350,8 +373,10 @@ drygate 的观测是 **best-effort**，由四层拼起来：Python `sitecustomiz
 - `plandiff.json` 里内嵌 diff，超大改动请用 `--max-diff-lines` 控制体积。
 - 影响不确定的行为（时间、随机、网络）会让两次 `run` 的 `plandiff` 不完全相同——这正是要用 `--baseline` 看**新增面**而不是逐字节比对的原因。
 - shim 会改变子进程的 `PATH`；极少数依赖 `PATH` 精确内容的脚本需要留意（`--workdir in-place` 也一样）。
+- **未挂钩的运行时**（node / rust / go / 原生二进制）跑过之后，`network` 里不会有它的出网记录。产物用 `observations.coverage.unobserved_runtimes` + `network_verified: false` 自曝这一点，`check` 会报 `N003`（warning）。看到 `network_verified: false` 就别把 `network` 为空当成"没出网"。
+- 命令数是**逻辑命令**数：同一条命令被 shim / shim 转手真 exe / 进程内 Popen 钩同时记录时会折叠成一条（`coverage.duplicates_collapsed` 记折叠了几条），argv 代表取 agent 自己写的那个写法。
 
-这些限制会**写进每一份 `plandiff.json` 的 `observations.limits`**，避免下游误读。
+这些限制会**写进每一份 `plandiff.json` 的 `observations.limits`**，覆盖率则写进 `observations.coverage` —— 前者说"我有哪些盲区"，后者说"这次我到底看到了谁"。
 
 ---
 
@@ -424,7 +449,7 @@ jobs:
 ## 13. 开发与测试
 
 ```console
-$ python -m unittest discover -s tests -t . -v     # 152 tests，全绿
+$ python -m unittest discover -s tests -t . -v     # 170 tests，全绿
 $ python run.py doctor
 ```
 

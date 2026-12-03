@@ -1,0 +1,13 @@
+# 统一用 LF 存储，Windows 上的 .cmd/.bat 例外（shim wrapper 是运行时生成的，
+# 但用户也可能把生成的 shim 提交/归档）。
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# 二进制/生成物不做行尾转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.whl binary
+*.gz binary

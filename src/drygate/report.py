@@ -397,8 +397,12 @@ def render_report(plandiff: Dict[str, Any], color: bool = False) -> str:
         )
     if len(network) > 20:
         out.append(f"  ... {len(network) - 20} more")
+    coverage = (plandiff.get("observations") or {}).get("coverage") or {}
     if not network:
-        out.append("  (no egress observed)")
+        if coverage.get("network_verified", True):
+            out.append("  (no egress observed)")
+        else:
+            out.append("  (no egress observed —— 但有未挂钩的运行时，不能据此认为没出网，见下方 coverage)")
 
     tools = plandiff.get("tools") or []
     out.append("")
@@ -407,6 +411,19 @@ def render_report(plandiff: Dict[str, Any], color: bool = False) -> str:
         out.append(f"  {tool.get('tool', '?')}  {json.dumps(tool.get('args', {}), ensure_ascii=False)[:120]}")
     if not tools:
         out.append("  (no structured tool calls recorded)")
+
+    if coverage:
+        out.append("")
+        out.append(colorize("coverage", "bold", color))
+        for runtime in coverage.get("runtimes") or []:
+            out.append(
+                f"  {str(runtime.get('runtime')):16s} "
+                f"{str(runtime.get('observed')):18s} commands={runtime.get('commands', 0)}"
+            )
+        if coverage.get("duplicates_collapsed"):
+            out.append(f"  duplicates collapsed: {coverage['duplicates_collapsed']}")
+        if not coverage.get("network_verified", True):
+            out.append(colorize(f"  ! {coverage.get('note', '')}", "yellow", color))
 
     limits = (plandiff.get("observations") or {}).get("limits") or []
     if limits:

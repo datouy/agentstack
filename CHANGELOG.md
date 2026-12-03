@@ -3,6 +3,33 @@
 所有值得注意的变更都记在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [0.1.1] - 2026-12-03
+
+### Added
+- **`observations.coverage`**：产物现在自己回答「你到底看见了什么」——
+  `runtimes[]`（每个运行时的观测级别：`python` → `socket-hook+proxy`、
+  `shim:<cmd>` → `proxy-only`、其它 → `none`）、`unobserved_runtimes[]`、
+  `network_verified`、`duplicates_collapsed`、`note`。
+  之前 agent 起一个 node 子进程去发请求时，`network` 数组是空的，而审阅者会把
+  「空数组」读成「没有出网」—— 这是这个项目最危险的一种误导。
+- **`N003 runtime-unobserved`（warning）**：只要本次运行里有未挂钩的运行时，门禁就把
+  「网络判定不完整」顶到 PR 上，而不是留在文档里。
+- `drygate report` 打印 `coverage` 段；`network` 为空但存在未挂钩运行时，会明确写
+  「不能据此认为没出网」。
+- `tests/test_coverage.py`（14 条）：去重、覆盖率、N003、旧产物向后兼容。
+
+### Changed
+- **命令去重**：同一条命令在 Windows 上会被记三次（PATH shim 的 `git.CMD`、shim 转手
+  真 exe 的 `git.exe`、agent 自己的 `python-popen` 钩）。现在按「argv 归一化后相同 +
+  cwd 相同 + argv[0] 原始写法不同」折叠成一条，`layers` / `observed_as` 保留全部来源。
+  `cost.commands`、`max_commands` 与 deny_commands 的命中次数不再虚高；同一写法出现两次
+  （agent 连跑两次 `pytest`）不折叠。
+- `drygate run -- python agent.py` 里的裸 `python` / `python3` / `py` 现在解析为
+  **当前解释器**，不再由 `PATH` 决定（venv 未激活、pipx、uvx、CI 里用绝对路径调用时，
+  被观测进程会落到另一个解释器上）。显式写绝对路径则照办。
+- CLI 错误边界：可预期的错误（缺文件 / 策略写错 / plandiff 坏了）只输出一行可操作的说明
+  + 退出码 2；`--debug` 才打印完整 traceback。
+
 ## [0.1.0] - 2026-12-03
 
 首个可用版本：把一次 agent 运行变成一份可裁定的 `plandiff.json`。

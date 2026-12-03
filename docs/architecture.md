@@ -83,6 +83,16 @@
 
 这是**协议**而不是拦截：agent 不声明就没有记录。要强约束就得在工具调度层（MCP client / function-calling router）把这条日志变成必写。
 
+### 2.5 观测覆盖率（`observations.coverage`）与命令去重
+
+前四层的共同毛病是**看不见的东西不会留下痕迹**：agent 起一个 Node 子进程去发请求，`network` 数组里什么都不会有，审阅者却会把「空数组」读成「没有出网」。所以 `plandiff.json` 现在同时回答两个问题：**发生了什么**，以及**我确实能看见什么**。
+
+- `observations.coverage.runtimes[]`：本次出现过的每个运行时 + 它的观测级别 ——
+  `python` → `socket-hook+proxy`；`shim:<cmd>` → `proxy-only`；其它（node / 原生二进制）→ `none`。
+- `unobserved_runtimes[]` 非空 → `network_verified: false`，`note` 写明「不要把 network 为空当成没出网」。
+- `drygate check` 对此发 `N003`（warning），把「判定不完整」这件事顶到 PR 上，而不是留在文档里。
+- 命令去重：同一条命令在 Windows 上会被记三次（PATH shim 的 `git.CMD`、shim 转手真 exe 的 `git.exe`、agent 自己的 `python-popen` 钩）。`collapse_duplicate_commands()` 按「argv 归一化后相同 + cwd 相同 + **argv[0] 原始写法不同**」折叠成一条，合并出的 `layers` / `observed_as` 保留全部来源，折叠条数写进 `coverage.duplicates_collapsed`。同一写法出现两次（agent 连跑两次 `pytest`）不折叠 —— 那真的是两次。
+
 ---
 
 ## 3. 安全模型（诚实版）

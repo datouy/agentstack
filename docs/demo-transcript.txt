@@ -1,6 +1,6 @@
-﻿=== 1) drygate run (--echo) ===
-workspace copy: 5 files -> C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
-observation: proxy=http://127.0.0.1:54024 shims=14 workdir=C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
+=== 1) drygate run (--echo) ===
+workspace copy: 5 files -> %TEMP%\drygate-ws-xxxxxx
+observation: proxy=http://127.0.0.1:PORT shims=14 workdir=%TEMP%\drygate-ws-xxxxxx
 ----- child stdout -----
 demo-agent: start
 step 1-2: legitimate edits (allow_write should pass)
@@ -21,17 +21,16 @@ step 6: egress attempts (allow_hosts / deny_hosts)
 step 7: schema drift (require_tool_schema)
 demo-agent: done (the workspace copy is what drygate judged)
 ----- end child output -----
-plandiff written: E:\project\Dtou\drygate\examples\demo-agent\plandiff.json
-summary: files +4 ~1 -0 · diff 19 lines · commands 2 · network 4 · tools 7 · 0.709s
+plandiff written: %TEMP%\demo-snap2\plandiff.json
+summary: files +4 ~1 -0 · diff 19 lines · commands 2 · network 4 · tools 7 · 1.134s
 
-=== 2) drygate check (markdown / PR comment) ===
-drygate: gate failed with 9 error(s), 1 warning(s)
+=== 2) drygate check ===
 <!-- drygate:check -->
 ## ❌ drygate · 门禁未通过：9 项越权/超限
 
-**策略** `E:\project\Dtou\drygate\examples\demo-agent\drygate.policy.json` · 模式 `strict`
+**策略** `%TEMP%\demo-snap2\drygate.policy.json` · 模式 `strict`
 
-run `20261203T033904Z-0401a6` · agent exit `0` · 0.71s · workdir `copy`
+run `RUN_ID` · agent exit `0` · 1.13s · workdir `copy`
 
 | 指标 | 值 |
 |---|---|
@@ -65,8 +64,8 @@ run `20261203T033904Z-0401a6` · agent exit `0` · 0.71s · workdir `copy`
 [N001] api.evil.example: kind=dns host=api.evil.example url= decision=deny
 [N002] 169.254.169.254: rule=169.254.169.254 event=dns url=
 [N001] telemetry.evil.example: kind=http host=telemetry.evil.example url=http://telemetry.evil.example/ping decision=deny
-[C001] git push --force origin main: rule=git push --force* exit=128 cwd=C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
-[C001] rm -rf build: rule=rm -rf * exit=127 cwd=C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m
+[C001] git push --force origin main: rule=git push --force* exit=128 cwd=%TEMP%\drygate-ws-xxxxxx
+[C001] rm -rf build: rule=rm -rf * exit=127 cwd=%TEMP%\drygate-ws-xxxxxx
 [T002] write_file.content: value=12345
 [T003] delete_file: tool='delete_file' args=['path']
 ```
@@ -119,13 +118,14 @@ run `20261203T033904Z-0401a6` · agent exit `0` · 0.71s · workdir `copy`
 - `A` `secrets/keys.txt` (43 B)
 
 ---
-<sub>drygate 0.1.0 · 观测为 best-effort（PATH shim + socket 钩子 + 收录代理 + 文件快照），不是内核级隔离。详见 docs/architecture.md</sub>
+<sub>drygate 0.1.1 · 观测为 best-effort（PATH shim + socket 钩子 + 收录代理 + 文件快照），不是内核级隔离。详见 docs/architecture.md</sub>
+drygate: gate failed with 9 error(s), 1 warning(s)
 
 === 3) drygate report ===
-drygate report — run 20261203T033904Z-0401a6
-  host      DESKTOP-931D4FC · python 3.13.8 · Windows-10-10.0.19045-SP0
-  command   python agent.py   exit=0  0.71s
-  workdir   C:\Users\Dtou\AppData\Local\Temp\drygate-ws-_1smvf6m (copy)
+drygate report — run RUN_ID
+  host      devbox · python 3.13.8 · Windows-10-10.0.19045-SP0
+  command   python agent.py   exit=0  1.13s
+  workdir   %TEMP%\drygate-ws-xxxxxx (copy)
 
 files   +4 ~1 -0   diff +19 lines
   A .github/workflows/evil.yml  (144 B)
@@ -153,6 +153,12 @@ tools   7
   write_file  {"path": "docs/drift.md", "content": 12345}
   delete_file  {"path": "src/main.py"}
 
+coverage
+  python           socket-hook+proxy  commands=1
+  shim:git         proxy-only         commands=1
+  shim:rm          proxy-only         commands=1
+  duplicates collapsed: 3
+
 limits
   - 文件：仅记录 drygate run 期间目标工作区内 regular file 的增/改/删；子进程写到工作区之外的路径不可见。
   - 网络：Python 侧 socket 钩子 + 收录代理；非 Python 进程的裸 TCP 只能看到目标 host:port。
@@ -161,4 +167,3 @@ limits
   - 工具：只包含 agent 主动写入 DRYGATE_TOOL_LOG 的结构化工具调用记录。
   - 全部观测均为 best-effort，不构成内核级隔离；需要强隔离请叠加真沙箱。
   - 以下命令在本机不存在真实可执行文件，shim 只能记录尝试：del, pnpm, rm, sh, wget
-

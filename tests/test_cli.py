@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
+from drygate import __version__ as drygate_version
 from drygate.policy import TEMPLATE_POLICY
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -396,7 +397,7 @@ class DoctorAndBadInputTests(CliTestCase):
     def test_help_and_version(self) -> None:
         version = self.cli("--version")
         self.assertEqual(version.returncode, 0)
-        self.assertIn("drygate 0.1.0", version.stdout)
+        self.assertIn(f"drygate {drygate_version}", version.stdout)
         help_text = self.cli("--help")
         self.assertEqual(help_text.returncode, 0)
         for command in ("init", "run", "check", "report", "doctor"):

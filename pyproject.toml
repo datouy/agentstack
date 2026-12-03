@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentstack"
+version = "0.1.0"
+description = "One agent task, three pieces of evidence: compile the context (ctxplane), replay it offline (replaykit), audit the side effects (drygate) — all under one run id."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "agentstack contributors" }]
+keywords = ["agents", "llm", "replay", "audit", "context", "ci", "sandbox", "observability", "least-privilege"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Software Development :: Testing",
+]
+# 默认零硬依赖：monorepo 里直接跑（packages/*/src），或用户自己装三个包。
+dependencies = []
+
+[project.optional-dependencies]
+# 三个包发布到 PyPI 之后，`pip install agentstack[all]` 一次装齐；现在它们还没发，
+# 放在 extra 里既能表达意图，又不会让 `pip install agentstack` 直接失败。
+all = ["agent-replaykit>=0.2.1", "ctxplane>=0.1.1", "drygate>=0.1.1"]
+
+[project.scripts]
+as = "agentstack.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Dtou/agentstack"
+Issues = "https://github.com/Dtou/agentstack/issues"
+Changelog = "https://github.com/Dtou/agentstack/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agentstack = ["py.typed"]

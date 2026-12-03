@@ -1,0 +1,28 @@
+# agentstack 自己的 run 目录（台账 / 日志 / 复制出来的工作区）
+.agentstack/
+.agentstack-ci/
+.agentstack-runs/
+**/.agentstack/
+**/.agentstack-ci/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# 编辑器 / 系统
+.DS_Store
+.idea/
+.vscode/
+
+# 三个子包各自的本地产物（它们在自己的 .gitignore 里也写了一份，这里兜底）
+packages/*/examples/demo/.out/
+packages/*/examples/demo/.replaykit/
+packages/*/examples/demo-agent/.drygate/
+packages/*/examples/demo-repo/.ctx/

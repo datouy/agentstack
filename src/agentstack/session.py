@@ -219,10 +219,10 @@ class Session:
         warnings: List[str] = []
 
         git = self.git or {}
-        if git.get("dirty"):
+        if git.get("sha") and git.get("dirty"):
             warnings.append("工作区有未提交改动：cassette / plandiff 对应的代码状态无法只靠 git sha 复现。")
         if not git.get("sha"):
-            warnings.append("工作区不是 git 仓库（或没有提交）：无法把这次 run 固定到某个 commit。")
+            warnings.append("工作区不是 git 仓库（或还没有提交）：无法把这次 run 固定到某个 commit。")
 
         if plandiff:
             run_meta = plandiff.get("run") or {}

@@ -12,6 +12,12 @@
 - `as watch`：一次 run 结束后直接打开 `summary.md` / 浏览器（不做 dashboard）。
 - `as import`：从 Langfuse / OTel 导出的 trace 生成 cassette，再进四阶段流水线。
 
+## [0.1.2] - 2026-12-03
+
+### Fixed
+- 一致性告警自相矛盾：刚 `git init` 还没有提交的仓库，会同时报「有未提交改动」和
+  「不是 git 仓库」。现在只有存在 HEAD 之后才谈「脏」，没有提交时只报一次。
+
 ## [0.1.1] - 2026-12-03
 
 把「陌生人第一次用」这条路补平：之前必须知道先去跑 `drygate init`、还得自己想办法弄一份 cassette，

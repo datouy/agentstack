@@ -1,0 +1,69 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: 安装（零第三方依赖）
+        run: python -m pip install -e .
+
+      - name: 跨语言回放需要 Node 18+
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 单元测试
+        run: python -m unittest discover -s tests -t tests -v
+
+      - name: 环境自检
+        run: python run.py doctor
+
+      - name: 全流程演示（record → 回放 → diff → gate → 真 git bisect）
+        run: python examples/demo/make_demo.py
+
+      - name: capture 链路演示（录制代理 → 立刻离线回放验证）
+        run: python examples/demo/make_demo.py --capture
+
+      - name: 套件门禁（3 条 cassette 一次跑完，预期 1 条失败）
+        run: |
+          mkdir -p examples/demo/.out/suite
+          cp examples/demo/demo.cassette.json examples/demo/.out/suite/
+          python run.py fork --from examples/demo/demo.cassette.json \
+            --out examples/demo/.out/suite/demo-gpt5.cassette.json --model gpt-5
+          python run.py fork --from examples/demo/demo.cassette.json \
+            --out examples/demo/.out/suite/demo-drifted.cassette.json --drop-step 3
+          python run.py gate --suite examples/demo/.out/suite \
+            --cwd examples/demo/workspace --isolate --format junit \
+            --out examples/demo/.out/suite.xml -- python agent.py || true
+          python -c "import xml.etree.ElementTree as ET; ET.parse('examples/demo/.out/suite.xml'); print('junit ok')"
+
+      - name: 归档演示产物
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-${{ matrix.os }}-py${{ matrix.python }}
+          path: |
+            examples/demo/.out/gate.md
+            examples/demo/.out/good.egress.jsonl
+            examples/demo/.out/bad.egress.jsonl
+          if-no-files-found: warn

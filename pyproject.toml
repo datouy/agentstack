@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "replaykit"
+version = "0.2.0"
+description = "VCR for coding agents: record a failed run into a git-committable cassette, replay it offline for free, semantically diff the divergence, and bisect the commit that broke it."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "replaykit contributors" }]
+keywords = ["llm", "agent", "replay", "cassette", "vcr", "bisect", "testing", "observability"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.scripts]
+replaykit = "replaykit.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/your-org/replaykit"
+Issues = "https://github.com/your-org/replaykit/issues"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# 查看器的单文件前端：必须在 wheel / sdist 里，否则 pip install 后 `replaykit view` 起不来
+"replaykit.web" = ["*.html"]
+# Node 侧断网守卫：漏了它 `replaykit run` 会在沙箱准备阶段失败（release.yml 有断言）
+"replaykit.node_guard" = ["*.cjs"]

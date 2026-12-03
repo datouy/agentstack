@@ -85,7 +85,8 @@ jobs:
           set -e
           as run --dir workspace --cassette demo.cassette.json --no-observe \
                  --out .agentstack-ci --goal "回放：修 upload 的空文件处理" -- python agent.py
-          python -c "import json,glob; d=json.load(open(sorted(glob.glob('.agentstack-ci/runs/*/session.json'))[-1])); s=d['stages']['replay']; assert s['unmatched'] == 0 and s['matched'] == 5, s; print('replay ok')"
+          # --out 的相对路径按 --dir 解析，所以产物在 workspace/ 下面
+          python -c "import json,glob; d=json.load(open(sorted(glob.glob('workspace/.agentstack-ci/runs/*/session.json'))[-1])); s=d['stages']['replay']; assert s['unmatched'] == 0 and s['matched'] == 5, s; print('replay ok')"
 
       - name: 产物归档
         if: always()
@@ -94,5 +95,5 @@ jobs:
           name: agentstack-demo
           path: |
             packages/drygate/examples/demo-agent/.agentstack-ci/
-            packages/replaykit/examples/demo/.agentstack-ci/
+            packages/replaykit/examples/demo/workspace/.agentstack-ci/
           if-no-files-found: warn

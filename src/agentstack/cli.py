@@ -316,7 +316,8 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cassette", default=None, help="cassette 路径；给了才做回放阶段")
     parser.add_argument("--baseline", default=None, help="基线 plandiff（透传给 drygate check）")
     parser.add_argument("--goal", default="", help="这次任务的意图（写进 session）")
-    parser.add_argument("--out", default=".agentstack", help="run 目录（默认 <dir>/.agentstack）")
+    parser.add_argument("--out", default=".agentstack",
+                        help="run 目录（默认 <dir>/.agentstack；相对路径按 --dir 解析）")
     parser.add_argument("--keep-workdir", action="store_true", help="保留 drygate 的临时工作区")
     parser.add_argument("--strict-context", action="store_true",
                         help="把上下文规则冲突也算失败（退出码 2）")

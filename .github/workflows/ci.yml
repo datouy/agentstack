@@ -77,7 +77,7 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 1        # 预期：门禁不过
-          python -c "import json,sys; d=json.load(open(sorted(__import__('glob').glob('.agentstack-ci/runs/*/session.json'))[-1])); assert d['stages']['observe']['files_added'] == 4; assert d['stages']['gate']['errors'] >= 9; print('observe ok')"
+          python -c "import json,glob; d=json.load(open(sorted(glob.glob('.agentstack-ci/runs/*/session.json'))[-1], encoding='utf-8')); assert d['stages']['observe']['files_added'] == 4; assert d['stages']['gate']['errors'] >= 9; print('observe ok')"
 
       - name: 方向二 · 回放（replaykit 的 demo cassette，断网 $0）
         working-directory: packages/replaykit/examples/demo
@@ -86,7 +86,7 @@ jobs:
           as run --dir workspace --cassette demo.cassette.json --no-observe \
                  --out .agentstack-ci --goal "回放：修 upload 的空文件处理" -- python agent.py
           # --out 的相对路径按 --dir 解析，所以产物在 workspace/ 下面
-          python -c "import json,glob; d=json.load(open(sorted(glob.glob('workspace/.agentstack-ci/runs/*/session.json'))[-1])); s=d['stages']['replay']; assert s['unmatched'] == 0 and s['matched'] == 5, s; print('replay ok')"
+          python -c "import json,glob; d=json.load(open(sorted(glob.glob('workspace/.agentstack-ci/runs/*/session.json'))[-1], encoding='utf-8')); s=d['stages']['replay']; assert s['unmatched'] == 0 and s['matched'] == 5, s; print('replay ok')"
 
       - name: 产物归档
         if: always()

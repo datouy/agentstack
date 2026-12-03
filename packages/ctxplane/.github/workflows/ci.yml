@@ -51,8 +51,13 @@ jobs:
           print("lint exit code:", code)
           sys.exit(0 if code == 1 else 1)
 
-      - name: Trace the sample transcript
-        run: python run.py trace --dir examples/demo-repo --input examples/demo-repo/traces/session.jsonl
+      - name: Trace the sample transcript (demo 故意超预算，预期退出码 1)
+        run: |
+          set +e
+          python run.py trace --dir examples/demo-repo --input examples/demo-repo/traces/session.jsonl
+          code=$?
+          set -e
+          test "$code" -eq 1
 
       - name: Gate (SARIF) on the demo repository
         shell: python

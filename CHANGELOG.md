@@ -12,6 +12,26 @@
 - `as watch`：一次 run 结束后直接打开 `summary.md` / 浏览器（不做 dashboard）。
 - `as import`：从 Langfuse / OTel 导出的 trace 生成 cassette，再进四阶段流水线。
 
+## [0.1.1] - 2026-12-03
+
+把「陌生人第一次用」这条路补平：之前必须知道先去跑 `drygate init`、还得自己想办法弄一份 cassette，
+现在两条命令就够了。
+
+### Added
+- **`as init`**：生成 `drygate.policy.json` + `.drygateignore`（调 `drygate init`），
+  并把 `.agentstack/` 追加进 `.gitignore`（只在 git 仓库里做，不动用户已有内容）。
+  已存在时拒绝覆盖、退出码 2。输出末尾给出三条可复制的下一步命令。
+- **`as capture … -- <cmd>`**：录一次真实运行，默认落到 `.agentstack/cassettes/<时间>.json`；
+  录完直接打印下一条 `as run` 命令。agent 不联网时会明确提示"没有可录的现场，改用 `as run --no-replay`"。
+- `tests/test_cli.py::InitAndCaptureTests`（7 条）。
+
+### Changed
+- **开跑前先校验**：缺策略或缺 cassette 时在跑任何阶段之前就报错（`as init` / `as capture` 提示），
+  不再先跑完 context 才发现跑不下去。失败的那次仍会写进 `session.json`（`stages.error` +
+  `verdict.status = error` / `exit_code = 2`），供排查。
+- `as doctor` 里 pip 安装的来源显示成 `installed (<module>)`，不再是解释器路径。
+- `as diff`：一侧没跑某个阶段时标 `n/a`，不再把它算成「变化」。
+
 ## [0.1.0] - 2026-12-03
 
 首个版本：把 replaykit / ctxplane / drygate 并成一个 monorepo，并加上编排层。

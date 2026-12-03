@@ -261,6 +261,7 @@ class Session:
         elif observe_ran:
             warnings.append(
                 "只执行了观测（没有回放）：这次有「副作用清单」，但没有「能不能复现」的证据。"
+                "想录一份可回放的现场：as capture -- python <你的 agent 命令>。"
             )
         elif replay_ran:
             warnings.append(

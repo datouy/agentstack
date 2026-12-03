@@ -82,6 +82,27 @@ if TOOL == "replaykit" and command == "run":
     print("[run] fake")
     sys.exit(0)
 
+if TOOL == "replaykit" and command == "capture":
+    out = opt("--out") or "capture.json"
+    write(out, '{"schema": "replaykit/cassette@2", "interactions": []}')
+    print(f"[capture] -> {out}")
+    sys.exit(0)
+
+if TOOL == "drygate" and command == "init":
+    import os
+    target = Path(opt("--dir") or ".")
+    policy = target / "drygate.policy.json"
+    ignore = target / ".drygateignore"
+    target.mkdir(parents=True, exist_ok=True)
+    if policy.exists():
+        print(f"drygate: {policy} already exists, refusing to overwrite", file=sys.stderr)
+        sys.exit(2)
+    policy.write_text('{"version": 1, "allow_write": ["**"]}', encoding="utf-8")
+    ignore.write_text(".git/\\n", encoding="utf-8")
+    print(f"created {policy}")
+    print(f"created {ignore}")
+    sys.exit(0)
+
 if TOOL == "drygate" and command == "run":
     out = opt("--json-out")
     payload = {

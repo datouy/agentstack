@@ -79,5 +79,69 @@ class CliTests(unittest.TestCase):
         self.assertIn("找不到 run", result.stderr)
 
 
+class InitAndCaptureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.packages = support.make_fake_packages(self.root)
+        self.env = support.fake_env(self.packages)
+        self.workspace = self.root / "fresh"
+        self.workspace.mkdir()
+        (self.workspace / "agent.py").write_text("print('hi')\n", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _run(self, *args: str):
+        return support.run_cli(list(args), env=self.env)
+
+    def test_init_creates_policy_and_prints_next_steps(self) -> None:
+        result = self._run("init", "--dir", str(self.workspace))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.workspace / "drygate.policy.json").is_file())
+        self.assertTrue((self.workspace / ".drygateignore").is_file())
+        self.assertIn("as capture", result.stdout)
+        self.assertIn("as run", result.stdout)
+
+    def test_init_is_idempotent_and_refuses_to_overwrite(self) -> None:
+        self._run("init", "--dir", str(self.workspace))
+        again = self._run("init", "--dir", str(self.workspace))
+        self.assertEqual(again.returncode, 2)
+        self.assertIn("不覆盖", again.stdout)
+
+    def test_init_adds_agentstack_to_gitignore(self) -> None:
+        (self.workspace / ".git").mkdir()
+        (self.workspace / ".gitignore").write_text("*.pyc\n", encoding="utf-8")
+        self._run("init", "--dir", str(self.workspace))
+        text = (self.workspace / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn(".agentstack/", text)
+        self.assertIn("*.pyc", text)          # 用户原有内容不许丢
+        self.assertEqual(text.count(".agentstack/"), 1)
+
+    def test_init_then_run_works_end_to_end(self) -> None:
+        self._run("init", "--dir", str(self.workspace))
+        result = self._run("run", "--dir", str(self.workspace), "--no-replay", "--", "python", "agent.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("observe", result.stdout)
+
+    def test_capture_writes_default_cassette_under_agentstack(self) -> None:
+        result = self._run("capture", "--dir", str(self.workspace), "--", "python", "agent.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cassettes = list((self.workspace / ".agentstack" / "cassettes").glob("*.json"))
+        self.assertEqual(len(cassettes), 1)
+        self.assertIn("as run", result.stdout)
+
+    def test_capture_requires_a_command(self) -> None:
+        result = self._run("capture", "--dir", str(self.workspace))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("缺少要录的命令", result.stderr)
+
+    def test_capture_honours_explicit_out(self) -> None:
+        result = self._run("capture", "--dir", str(self.workspace), "--out", "cassettes/x.json",
+                           "--", "python", "agent.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.workspace / "cassettes" / "x.json").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

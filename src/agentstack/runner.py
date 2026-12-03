@@ -291,6 +291,8 @@ def decide_exit_code(session: Session, *, strict_context: bool = False) -> tuple
     replay = session.stages.get("replay") or {}
     context = session.stages.get("context") or {}
 
+    if session.stages.get("error"):
+        return "error", 2
     # --strict-context 是显式要求：「规则自己打架」比「这次越权」更该先修，
     # 所以它排在最前面，用 2（配置问题）而不是 1（结论问题）。
     if strict_context and context.get("status") == "conflicts":
@@ -299,9 +301,27 @@ def decide_exit_code(session: Session, *, strict_context: bool = False) -> tuple
         return "fail", 1
     if replay and replay.get("status") == "drift":
         return "drift", 1
-    if gate and gate.get("status") in ("pass", "skipped"):
-        return "pass", 0
     return "pass", 0
+
+
+def _validate(opts: RunOptions) -> None:
+    """开跑之前的硬性检查：坏消息要在跑任何东西之前给。"""
+    if not opts.command:
+        raise StageError("run", '缺少 agent 命令，例如：as run --cassette c.json -- python agent.py')
+    if not Path(opts.workspace).is_dir():
+        raise StageError("run", f"工作区不存在: {opts.workspace}")
+    if opts.do_observe and (opts.policy is None or not Path(opts.policy).is_file()):
+        raise StageError(
+            "run",
+            f"策略文件不存在: {opts.policy or 'drygate.policy.json'}",
+            detail="先跑 `as init` 生成策略模板与 .drygateignore；或显式给 --policy <文件>。",
+        )
+    if opts.do_replay and (opts.cassette is None or not Path(opts.cassette).is_file()):
+        raise StageError(
+            "replay",
+            f"cassette 不存在: {opts.cassette}",
+            detail="先跑 `as capture -- python <你的 agent 命令>` 录一次，或去掉 --cassette 只做观测。",
+        )
 
 
 def run_all(
@@ -311,11 +331,6 @@ def run_all(
     progress=None,
 ) -> Session:
     """按 context → replay → observe → gate 跑一遍，产物全部落进同一个 run 目录。"""
-    if not opts.command:
-        raise StageError("run", '缺少 agent 命令，例如：as run --cassette c.json -- python agent.py')
-    if not Path(opts.workspace).is_dir():
-        raise StageError("run", f"工作区不存在: {opts.workspace}")
-
     def say(message: str) -> None:
         if progress:
             progress(message)
@@ -325,6 +340,7 @@ def run_all(
     say(f"run {session.id}  → {session.directory}")
 
     try:
+        _validate(opts)
         if opts.do_context:
             say("[1/4] context  ctxplane build + lint")
             session.record("context", **stage_context(tools["ctx"], session, opts))
@@ -349,6 +365,15 @@ def run_all(
                 session.record("gate", status="skipped", reason="没有 plandiff（observe 未执行）")
         else:
             session.record("gate", status="skipped", reason="--no-gate")
+    except StageError as exc:
+        # 中途跑不下去也要留台账：一个空的 run 目录比一次失败的记录更难排查
+        session.record(
+            "error",
+            failed_stage=exc.stage,
+            message=str(exc),
+            detail=(exc.detail or "")[:2000],
+        )
+        raise
     finally:
         status, code = decide_exit_code(session, strict_context=opts.strict_context)
         gate = session.stages.get("gate") or {}

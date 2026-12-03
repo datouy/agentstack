@@ -74,10 +74,25 @@ pip install agent-replaykit ctxplane drygate agentstack
 as run --cassette fail.json -- python agent.py     # 走 PATH 上的 replaykit/ctx/drygate
 ```
 
+## 五分钟上手（陌生项目，从零开始）
+
+```bash
+cd your-agent-repo
+as init                                  # ① 生成 drygate.policy.json + .drygateignore
+as capture --goal "复现这个 flaky" -- python agent.py   # ② 录一次真实运行（可选：agent 不联网就跳过）
+as run --cassette .agentstack/cassettes/xxxx.json -- python agent.py   # ③ 四阶段全跑
+as list && as diff <runA> <runB>         # ④ 看历史 / 比两次
+```
+
+没有 cassette 也能用：`as run --no-replay -- python agent.py` 只做观测 + 门禁（实测这条路径在空项目里
+一次就过，产物里会明确写「这次没有『能不能复现』的证据」）。
+
 ## 命令
 
 | 命令 | 作用 |
 |---|---|
+| `as init` | 生成 `drygate.policy.json` + `.drygateignore`，并把 `.agentstack/` 加进 `.gitignore` |
+| `as capture … -- <cmd>` | 录一次真实运行，产出 cassette（默认 `.agentstack/cassettes/<时间>.json`） |
 | `as run … -- <agent cmd>` | 四阶段全跑：context → replay → observe → gate |
 | `as verify … -- <agent cmd>` | 同 `run`（CI 里更好读），退出码即门禁结论 |
 | `as doctor` | 三个工具在不在、版本、策略文件、git 状态 |

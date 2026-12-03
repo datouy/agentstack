@@ -105,27 +105,34 @@ class PipelineTests(unittest.TestCase):
         result = self._run()
         self.assertEqual(result.returncode, 2)
         self.assertIn("策略文件不存在", result.stderr)
-        self.assertIn("drygate init", result.stderr)
+        self.assertIn("as init", result.stderr)
 
     def test_missing_cassette_is_a_usage_error(self) -> None:
         (self.workspace / "fail.cassette.json").unlink()
         result = self._run()
         self.assertEqual(result.returncode, 2)
         self.assertIn("cassette 不存在", result.stderr)
+        self.assertIn("as capture", result.stderr)
 
     def test_missing_command_is_a_usage_error(self) -> None:
         result = support.run_cli(["run", "--dir", str(self.workspace)], env=self.env)
         self.assertEqual(result.returncode, 2)
         self.assertIn("缺少 agent 命令", result.stderr)
 
-    def test_partial_run_still_writes_session(self) -> None:
-        """阶段中途失败也要留下台账 —— 否则排查时什么都没有。"""
+    def test_failed_attempt_still_writes_session(self) -> None:
+        """开跑前就失败也要留台账：一个空目录比一条失败记录更难排查。"""
         (self.workspace / "drygate.policy.json").unlink()
         self._run()
         session = self._session()
-        self.assertEqual(session["stages"]["context"]["status"], "ok")
-        self.assertNotIn("observe", session["stages"])
-        self.assertEqual(session["verdict"]["status"], "pass")
+        self.assertEqual(session["stages"]["error"]["failed_stage"], "run")
+        self.assertEqual(session["verdict"]["status"], "error")
+        self.assertEqual(session["verdict"]["exit_code"], 2)
+
+    def test_nothing_runs_when_validation_fails(self) -> None:
+        """坏消息要在跑任何东西之前给：context 不该先跑一半。"""
+        (self.workspace / "drygate.policy.json").unlink()
+        self._run()
+        self.assertNotIn("context", self._session()["stages"])
 
     def test_json_flag_prints_session(self) -> None:
         result = support.run_cli(

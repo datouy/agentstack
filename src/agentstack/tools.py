@@ -135,6 +135,23 @@ def run_tool(
     )
 
 
+def stream_tool(
+    tool: LocatedTool,
+    args: Sequence[str],
+    *,
+    cwd: Optional[Path] = None,
+    env_extra: Optional[Mapping[str, str]] = None,
+) -> int:
+    """继承 stdio 跑（录制、长任务用：用户要看见实时输出，也要能 Ctrl-C）。"""
+    proc = subprocess.run(
+        tool.command(args),
+        cwd=str(cwd) if cwd else None,
+        env=_environment(tool, env_extra),
+        check=False,
+    )
+    return int(proc.returncode)
+
+
 _VERSION_RE = re.compile(r"(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.\-]+)?)")
 
 
@@ -154,5 +171,8 @@ def probe_version(tool: LocatedTool) -> Optional[str]:
 
 def describe(tool: LocatedTool) -> str:
     """给 doctor / 日志用的一行描述。"""
-    where = tool.pythonpath or tool.argv[0]
+    if tool.source == "module":
+        where = f"installed ({tool.spec.module})"
+    else:
+        where = tool.pythonpath or tool.argv[0]
     return f"{tool.spec.cli:10s} {tool.source:9s} {where}"

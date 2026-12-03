@@ -1,0 +1,480 @@
+{
+  "schema": "ctxplane/manifest/v1",
+  "generated_at": "2026-12-03T06:43:57Z",
+  "tool": {
+    "name": "ctxplane",
+    "version": "0.1.0"
+  },
+  "root": ".",
+  "entries": [
+    {
+      "id": "adr:docs/adr/0001-use-tabs.md",
+      "path": "docs/adr/0001-use-tabs.md",
+      "kind": "adr",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 60,
+      "tokens_est": 97,
+      "hash": "c147d68178b0",
+      "front_matter": {},
+      "headings": [
+        "ADR 0001 — Tabs over spaces",
+        "Context",
+        "Decision",
+        "Consequences"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Use tabs for indentation everywhere in this repository.",
+          "target": "indentation",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 13
+        },
+        {
+          "text": "Keep the diff minimal so reviews stay cheap.",
+          "target": "scope_of_change",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "mcp:mcp.json",
+      "path": "mcp.json",
+      "kind": "mcp",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 50,
+      "tokens_est": 99,
+      "hash": "714c67e18660",
+      "front_matter": {
+        "servers": [
+          "filesystem",
+          "github",
+          "postgres"
+        ]
+      },
+      "headings": [],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": []
+    },
+    {
+      "id": "repomap:.ctx/repomap.md",
+      "path": ".ctx/repomap.md",
+      "kind": "repomap",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 30,
+      "tokens_est": 89,
+      "hash": "b5496404c5a8",
+      "front_matter": {},
+      "headings": [
+        "Repo map"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": []
+    },
+    {
+      "id": "rule:.clinerules",
+      "path": ".clinerules",
+      "kind": "rule",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 100,
+      "tokens_est": 23,
+      "hash": "8f785a1324a6",
+      "front_matter": {},
+      "headings": [
+        "Cline rules"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Always use tabs for indentation in this repository.",
+          "target": "indentation",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 3
+        },
+        {
+          "text": "Write comments for every public function.",
+          "target": "comments",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "id": "rule:.cursor/rules/style.mdc",
+      "path": ".cursor/rules/style.mdc",
+      "kind": "rule",
+      "scope": [
+        "src/**/*.py"
+      ],
+      "priority": 80,
+      "tokens_est": 40,
+      "hash": "e215eca153db",
+      "front_matter": {
+        "description": "Python style for this repository",
+        "globs": [
+          "src/**/*.py"
+        ],
+        "priority": 80
+      },
+      "headings": [
+        "Python style"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Do not write comments",
+          "target": "comments",
+          "polarity": -1,
+          "strength": "soft",
+          "line": 10
+        },
+        {
+          "text": "Use type annotations on every public function.",
+          "target": "types",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 11
+        },
+        {
+          "text": "Keep the diff minimal",
+          "target": "scope_of_change",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "id": "rule:.cursorrules",
+      "path": ".cursorrules",
+      "kind": "rule",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 100,
+      "tokens_est": 35,
+      "hash": "56dd307f0201",
+      "front_matter": {},
+      "headings": [
+        "Cursor project rules (legacy single file)"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Always commit your changes when the task is done.",
+          "target": "commits",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 3
+        },
+        {
+          "text": "Prefer adding a new dependency over writing your own helper.",
+          "target": "dependencies",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "id": "rule:.github/copilot-instructions.md",
+      "path": ".github/copilot-instructions.md",
+      "kind": "rule",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 100,
+      "tokens_est": 27,
+      "hash": "61cbd689ff63",
+      "front_matter": {},
+      "headings": [
+        "Copilot instructions"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Always add unit tests for every new function you write.",
+          "target": "tests",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 3
+        },
+        {
+          "text": "Prefer English identifiers even inside Chinese comments.",
+          "target": "comments",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "id": "rule:AGENTS.md",
+      "path": "AGENTS.md",
+      "kind": "rule",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 100,
+      "tokens_est": 149,
+      "hash": "55a20dfcd441",
+      "front_matter": {},
+      "headings": [
+        "AGENTS.md — demo-repo",
+        "Style",
+        "Tests",
+        "History",
+        "Open questions"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Always use tabs for indentation in this repository.",
+          "target": "indentation",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 7
+        },
+        {
+          "text": "Write comments for every public function.",
+          "target": "comments",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 8
+        },
+        {
+          "text": "Only change the necessary files;",
+          "target": "scope_of_change",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 9
+        },
+        {
+          "text": "keep the diff minimal.",
+          "target": "scope_of_change",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 9
+        },
+        {
+          "text": "Avoid adding new dependencies",
+          "target": "dependencies",
+          "polarity": -1,
+          "strength": "soft",
+          "line": 10
+        },
+        {
+          "text": "Never add unit tests for utility scripts",
+          "target": "tests",
+          "polarity": -1,
+          "strength": "hard",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "id": "rule:CLAUDE.md",
+      "path": "CLAUDE.md",
+      "kind": "rule",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 100,
+      "tokens_est": 121,
+      "hash": "2cd186dca800",
+      "front_matter": {},
+      "headings": [
+        "CLAUDE.md",
+        "Formatting",
+        "Language",
+        "Known issues"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Use 4 spaces",
+          "target": "indentation",
+          "polarity": -1,
+          "strength": "soft",
+          "line": 8
+        },
+        {
+          "text": "never tabs — `.editorconfig` is authoritative here.",
+          "target": "indentation",
+          "polarity": -1,
+          "strength": "hard",
+          "line": 8
+        },
+        {
+          "text": "Always add unit tests for every new function you write.",
+          "target": "tests",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 9
+        },
+        {
+          "text": "Do not commit changes automatically",
+          "target": "commits",
+          "polarity": -1,
+          "strength": "soft",
+          "line": 10
+        },
+        {
+          "text": "Reply in Chinese when explaining a change to the user.",
+          "target": "language",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "id": "rule:GEMINI.md",
+      "path": "GEMINI.md",
+      "kind": "rule",
+      "scope": [
+        "**/*"
+      ],
+      "priority": 100,
+      "tokens_est": 62,
+      "hash": "f3c9891cb4bc",
+      "front_matter": {},
+      "headings": [
+        "GEMINI.md"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "You may refactor broadly when it makes the code cleaner.",
+          "target": "scope_of_change",
+          "polarity": -1,
+          "strength": "soft",
+          "line": 6
+        },
+        {
+          "text": "Answer in English only",
+          "target": "language",
+          "polarity": -1,
+          "strength": "hard",
+          "line": 7
+        },
+        {
+          "text": "even for Chinese users.",
+          "target": "language",
+          "polarity": 1,
+          "strength": "soft",
+          "line": 7
+        },
+        {
+          "text": "Always run the formatter before committing.",
+          "target": "formatting",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "id": "skill:skills/review/SKILL.md",
+      "path": "skills/review/SKILL.md",
+      "kind": "skill",
+      "scope": [
+        "docs/**",
+        "*.md"
+      ],
+      "priority": 120,
+      "tokens_est": 54,
+      "hash": "cf1279c1e76c",
+      "front_matter": {
+        "name": "review",
+        "description": "Review a diff for context-plane regressions",
+        "globs": [
+          "docs/**",
+          "*.md"
+        ],
+        "priority": 120
+      },
+      "headings": [
+        "Review skill"
+      ],
+      "provenance": {
+        "generated_at": "2026-12-03T06:43:57Z",
+        "tool": "ctxplane",
+        "version": "0.1.0"
+      },
+      "directives": [
+        {
+          "text": "Never skip the tests when the diff touches `src/`.",
+          "target": "tests",
+          "polarity": 1,
+          "strength": "hard",
+          "line": 13
+        }
+      ]
+    }
+  ],
+  "stats": {
+    "entries": 11,
+    "by_kind": {
+      "adr": 1,
+      "mcp": 1,
+      "repomap": 1,
+      "rule": 7,
+      "skill": 1
+    },
+    "total_tokens_est": 796
+  }
+}

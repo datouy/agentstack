@@ -1,0 +1,9 @@
+{
+  "name": "demo-repo",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "test": "python -m unittest discover -s tests -t .",
+    "lint": "python -m compileall src"
+  }
+}

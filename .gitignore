@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+.tox/
+.coverage
+htmlcov/
+
+# ctxplane local artifacts (keep context.manifest.json / context.budget.json committed)
+ctxplane-out/
+*.sarif
+junit.xml
+handoff.json

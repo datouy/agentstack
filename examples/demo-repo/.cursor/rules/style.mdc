@@ -1,0 +1,12 @@
+---
+description: Python style for this repository
+globs:
+  - src/**/*.py
+priority: 80
+---
+
+# Python style
+
+- Do not write comments, the code should explain itself.
+- Use type annotations on every public function.
+- Keep the diff minimal, reviewers are humans with limited attention.

@@ -32,6 +32,30 @@ SKIP_DIRS = {
     "target", ".next", ".turbo",
 }
 
+# `-- python agent.py` 里那个 python 到底是谁，不该由 PATH 决定。
+_PYTHON_NAMES = {"python", "python3", "py", "python.exe", "python3.exe", "py.exe"}
+
+
+def normalize_command(argv: Sequence[str]) -> list[str]:
+    """把裸写的 `python` / `python3` / `py` 换成本次运行的同一个解释器。
+
+    否则 `replaykit run -- python agent.py` 会走 PATH 解析：在未激活的 venv、
+    ``pipx run --spec agent-replaykit``、``uvx``、或 CI 里用绝对路径调用 CLI 时，
+    子进程会落到另一个解释器上，agent 里 ``import replaykit`` 直接
+    ``ModuleNotFoundError``（第一次照着 README 试就会撞上）。
+
+    只替换**不带目录**的裸名字：用户显式写了 ``/opt/py/bin/python`` 就照他说的跑。
+    """
+    args = list(argv)
+    if not args:
+        return args
+    first = str(args[0])
+    if os.path.dirname(first):
+        return args
+    if os.path.basename(first).lower() in _PYTHON_NAMES:
+        args[0] = sys.executable or first
+    return args
+
 
 @dataclass
 class RunResult:
@@ -101,6 +125,7 @@ def run_agent(
     """回放一次 agent 运行。返回结构化结果，调用方决定怎么判定。"""
     if not argv:
         raise ValueError("需要一个要跑的 agent 命令，例如 -- python agent.py")
+    argv = normalize_command(argv)
     if run_dir is None:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         run_dir = Path.cwd() / ".replaykit" / f"run-{stamp}"

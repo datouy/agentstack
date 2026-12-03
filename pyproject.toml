@@ -3,8 +3,11 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "replaykit"
-version = "0.2.0"
+# 分发包名与 import/CLI 名刻意不同：PyPI 上的 `replaykit` 已被他人占用
+# （Zeeshan Khan，鼠标键盘录制库，0.2.0）。安装用 agent-replaykit，
+# 使用仍然是 `pip install agent-replaykit` → `replaykit ...` / `import replaykit`。
+name = "agent-replaykit"
+version = "0.2.1"
 description = "VCR for coding agents: record a failed run into a git-committable cassette, replay it offline for free, semantically diff the divergence, and bisect the commit that broke it."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,8 +27,9 @@ dependencies = []
 replaykit = "replaykit.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/your-org/replaykit"
-Issues = "https://github.com/your-org/replaykit/issues"
+Homepage = "https://github.com/Dtou/replaykit"
+Issues = "https://github.com/Dtou/replaykit/issues"
+Changelog = "https://github.com/Dtou/replaykit/blob/main/CHANGELOG.md"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

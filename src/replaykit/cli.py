@@ -64,6 +64,41 @@ def _say(message: str = "") -> None:
     print(message, flush=True)
 
 
+def _err(message: str = "") -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+# 这些异常属于「用户能自己修」的范畴：缺文件、路径写错、JSON 坏了、参数不成立。
+# CLI 边界把它们收敛成一行 + 退出码 2，而不是把 traceback 甩到用户脸上。
+_USER_ERRORS: tuple[type[BaseException], ...] = (
+    CassetteError,          # ValueError 子类，cassette 数据/格式问题
+    ValueError,             # 参数组合、JSON 解码
+    FileNotFoundError,
+    IsADirectoryError,
+    NotADirectoryError,
+    PermissionError,
+)
+
+
+def _describe_error(exc: BaseException) -> str:
+    """把常见异常翻成一句用户能照着改的话。"""
+    if isinstance(exc, FileNotFoundError):
+        target = exc.filename or (exc.args[0] if exc.args else "")
+        hint = ""
+        if isinstance(target, str) and target.endswith((".json", ".jsonl")):
+            hint = "（cassette / trace 路径写错了？先用 replaykit validate 检查）"
+        return f"找不到文件: {target}{hint}"
+    if isinstance(exc, PermissionError):
+        target = exc.filename or (exc.args[0] if exc.args else "")
+        return f"没有权限访问: {target}"
+    if isinstance(exc, IsADirectoryError):
+        return f"这是个目录，不是文件: {exc.filename or ''}"
+    if isinstance(exc, json.JSONDecodeError):
+        return f"JSON 解析失败: {exc.msg}（第 {exc.lineno} 行第 {exc.colno} 列）"
+    text = str(exc).strip()
+    return text or exc.__class__.__name__
+
+
 def _split_command(cmd: Sequence[str]) -> list[str]:
     args = list(cmd)
     while args and args[0] == "--":
@@ -524,6 +559,8 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="零账号、零后端、cassette 进 git。例：replaykit run --cassette fail.json -- python agent.py",
     )
     parser.add_argument("--version", action="version", version=f"replaykit {__version__}")
+    parser.add_argument("--debug", action="store_true",
+                        help="出错时打印完整 traceback（默认只给一行可操作的错误）")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     # record
@@ -669,11 +706,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     _setup_console()
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    debug = bool(getattr(args, "debug", False))
     try:
         return int(args.func(args))
     except KeyboardInterrupt:
         _say("\n[replaykit] 中断")
         return 130
+    except _USER_ERRORS as exc:
+        # 可预期的用户错误：缺文件、JSON 坏了、参数组合不成立 —— 一行话说清楚，
+        # 不把 traceback 甩到用户脸上（--debug 时才原样抛出）。
+        if debug:
+            raise
+        _err(f"[replaykit] {_describe_error(exc)}")
+        return EXIT_USAGE
+    except Exception as exc:  # noqa: BLE001 - 最后一道边界，避免裸 traceback
+        if debug:
+            raise
+        _err(f"[replaykit] 内部错误: {exc.__class__.__name__}: {exc}")
+        _err("[replaykit] 加 --debug 可看完整 traceback；若确认是 bug，请附上 run.json 提 issue")
+        return EXIT_FAIL
 
 
 if __name__ == "__main__":

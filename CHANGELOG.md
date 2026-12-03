@@ -7,9 +7,30 @@
 
 ### Planned
 - `serve` 子命令：把 cassette 当常驻 mock 服务，供手工调试
-- `POST /__replaykit/events`：让非 Python agent 也能上报 tool.call
 - MCP `tools/call` 事件级回放
 - `diff --three-way`（基线 / 候选 / 线上真实 trace）
+
+## [0.2.1] - 2026-12-03
+
+### Added
+- `--debug`：出错时打印完整 traceback（默认只给一行可操作的错误）。
+- `tests/test_cli_errors.py`（7 条）：CLI 错误边界 + 解释器解析。
+
+### Changed
+- **分发包改名为 `agent-replaykit`**：PyPI 上的 `replaykit` 已被他人占用
+  （鼠标键盘录制库，同名 0.2.0）。`import replaykit` 与命令 `replaykit` 不变，
+  只改安装名：`pip install agent-replaykit`。`release.yml` 增加「包名 + 版本 + tag
+  三处一致」与 `web/index.html` 的产物断言。
+- `project.urls` 从 `your-org` 占位替换为真实仓库地址。
+- **CLI 错误边界**：缺文件 / JSON 坏了 / 参数不成立 → 一行提示 + 退出码 2，
+  不再把 traceback 甩给用户（`replaykit run --cassette nope.json` 之前直接抛
+  `FileNotFoundError`，而 `bisect` 却是友好报错）。
+- **解释器不再由 PATH 决定**：`-- python agent.py` 里的裸 `python` / `python3` / `py`
+  解析为当前解释器。之前 venv 未激活、`pipx run --spec agent-replaykit`、`uvx`、
+  CI 里用绝对路径调用时会跑到别的解释器上，agent 里 `import replaykit` 直接
+  `ModuleNotFoundError`。显式写绝对路径则照办。
+
+## [0.2.0] - 2026-12-01
 
 ### Added
 - **`view`：本地可视化查看器**（零依赖、只监听 127.0.0.1、只读）。事件时间线 + 请求/响应/

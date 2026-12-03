@@ -2,10 +2,13 @@
 
 > **VCR for coding agents.** 录一次真实的 agent 运行 → 离线、免费、逐字节可重复地重放 → 语义 diff 指向「第几步坏了」→ `git bisect` 到那个 commit。
 
+> 分发包名是 **`agent-replaykit`**（PyPI 上的 `replaykit` 已被他人占用）；
+> `import replaykit` 与命令 `replaykit` 不变。
+
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square">
   <img alt="deps" src="https://img.shields.io/badge/dependencies-0-4c1?style=flat-square">
-  <img alt="tests" src="https://img.shields.io/badge/tests-84%20passing-4c1?style=flat-square">
+  <a href="https://github.com/Dtou/replaykit/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/Dtou/replaykit/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square">
 </p>
 
@@ -73,10 +76,11 @@ $ replaykit bisect --cassette demo.cassette.json --base v1.2 --head HEAD -- pyth
 ## 安装
 
 ```bash
-pip install git+https://github.com/your-org/replaykit      # 或
-git clone https://github.com/your-org/replaykit && cd replaykit && python run.py doctor
+pip install agent-replaykit                                # 装完命令仍叫 replaykit
+# 或者从源码：
+git clone https://github.com/Dtou/replaykit && cd replaykit && python run.py doctor
 
-python -m unittest discover -s tests -t tests              # 84 个测试，约 30s
+python -m unittest discover -s tests -t .                  # 116 个测试，约 42s
 python examples/demo/make_demo.py                          # 全流程演示，不需要任何 API key
 ```
 
@@ -248,7 +252,7 @@ replaykit compact --in old.cassette.json --out new.cassette.json
 ## CI：GitHub Action
 
 ```yaml
-- uses: your-org/replaykit@v1
+- uses: Dtou/replaykit@v1
   with:
     suite: cassettes/
     assertions: replaykit.assertions.json
@@ -342,7 +346,7 @@ cassette.py   脱敏 + 指纹 + 前缀折叠 + 双哈希封签
 
 | 缺口 | 影响 | 现在怎么办 |
 |---|---|---|
-| **没上 PyPI** | `pip install replaykit` 不存在 | 已备好 `python -m build` + `release.yml`（Trusted Publishing）+ [RELEASING.md](RELEASING.md)，并在干净 venv 验证过 `pip install dist/*.whl` 可用；缺的只有「你的账号 + 一次 tag」 |
+| **PyPI 上的 `replaykit` 不是这个项目** | 同名包是别人的鼠标键盘录制库 | 装 `agent-replaykit`（命令与 import 仍是 `replaykit`）。`release.yml`（Trusted Publishing）与 [RELEASING.md](RELEASING.md) 已按新名改好；缺的只有「你的账号 + 一次 tag」 |
 | Go / Rust / Java 无硬断网 | 这些语言的 agent 回放时不阻断真实出网 | 用容器跑 `replaykit run`，或等 `--guard proxy` 之外的方案 |
 | cassette 版本迁移器缺失 | `schema` 升版后旧文件要重录 | 目前只有 `@2` |
 | 并发/重试请求未显式建模 | 并行 agent 的 egress 顺序按到达顺序记 | 指纹匹配仍能对上，但 diff 的顺序可能抖 |
@@ -367,7 +371,7 @@ cassette.py   脱敏 + 指纹 + 前缀折叠 + 双哈希封签
 最适合新贡献者的位置：**importer**（每个平台一个文件）、**录制协议适配**（新的 `/v1/*` 端点）、**断言码**（新 check code + 测试）。
 
 ```bash
-python -m unittest discover -s tests -t tests
+python -m unittest discover -s tests -t .
 python examples/demo/make_demo.py
 ```
 

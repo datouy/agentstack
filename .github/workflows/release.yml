@@ -1,6 +1,7 @@
 name: release
 
-# 打 tag 即发布：v0.2.0 → PyPI（Trusted Publishing，无需 token）
+# 打 tag 即发布：v0.2.1 → PyPI（Trusted Publishing，无需 token）
+# 分发包名是 agent-replaykit（PyPI 上 replaykit 已被他人占用），命令仍是 replaykit
 # 维护者步骤见 RELEASING.md
 
 on:
@@ -28,6 +29,29 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: 版本号三处一致 + tag 与版本一致
+        run: |
+          python - <<'PY'
+          import os, re, sys, tomllib
+
+          pyproject = tomllib.load(open("pyproject.toml", "rb"))["project"]
+          name = pyproject["name"]
+          version = pyproject["version"]
+
+          init = open("src/replaykit/__init__.py", encoding="utf-8").read()
+          init_version = re.search(r'__version__ = "([^"]+)"', init).group(1)
+
+          if not (name == "agent-replaykit"):
+              sys.exit(f"分发包名必须是 agent-replaykit（PyPI 上 replaykit 已被占用），实际是 {name}")
+          if version != init_version:
+              sys.exit(f"pyproject={version} 与 __init__.py={init_version} 不一致")
+
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+          if ref.startswith("v") and ref != f"v{version}":
+              sys.exit(f"tag {ref} 与版本 {version} 不一致")
+          print(f"ok: {name} {version} (tag={ref or '-'})")
+          PY
+
       - name: 安装构建工具
         run: python -m pip install --upgrade build twine
 
@@ -43,7 +67,7 @@ jobs:
           import sys, zipfile, glob
           wheel = glob.glob("dist/*.whl")[0]
           names = zipfile.ZipFile(wheel).namelist()
-          required = ["replaykit/node_guard/guard.cjs", "replaykit/node_guard/__init__.py"]
+          required = ["replaykit/node_guard/guard.cjs", "replaykit/web/index.html"]
           missing = [r for r in required if not any(n.endswith(r) for n in names)]
           if missing:
               sys.exit(f"wheel 缺少资源文件: {missing}")
@@ -70,7 +94,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/replaykit
+      url: https://pypi.org/p/agent-replaykit
     permissions:
       id-token: write # Trusted Publishing（OIDC）
     steps:

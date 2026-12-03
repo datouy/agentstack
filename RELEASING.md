@@ -1,15 +1,19 @@
 # 发布流程（维护者用）
 
-> 现状：`replaykit` 还没有上 PyPI。下面的流程是**已经跑通过构建与本地安装验证**的，
-> 缺的只有「你的账号 + 一次 tag」这两步 —— 那是任何自动化都代替不了的。
+> 现状：还没发过。分发包名是 **`agent-replaykit`** —— PyPI 上的 `replaykit`
+> 已被他人占用（鼠标键盘录制库，同名 0.2.0），所以**不要**用原名发布。
+> `import replaykit` / 命令 `replaykit` 都不变。
+>
+> 下面的流程已经在本机跑通过（构建 + 干净 venv 安装 + CLI 冒烟），
+> 缺的只有「你的账号 + 一次 tag」。
 
 ## 0. 一次性配置（每个项目只做一次）
 
 ### PyPI Trusted Publishing（推荐，不需要存 token）
 
 1. 在 <https://pypi.org/manage/account/publishing/> 添加一个 **pending publisher**：
-   - PyPI project name：`replaykit`
-   - Owner / Repository：`your-org` / `replaykit`
+   - PyPI project name：`agent-replaykit`
+   - Owner / Repository：`Dtou` / `replaykit`
    - Workflow name：`release.yml`
    - Environment name：`pypi`
 2. 在 GitHub 仓库 Settings → Environments 新建一个叫 `pypi` 的环境（可选加审批人）。
@@ -44,17 +48,20 @@ print([n for n in names if not n.endswith(".py")][:10])
 PY
 
 # 5) 打 tag 并推送（CI 会构建 + 发布）
-git tag -a v0.2.0 -m "replaykit 0.2.0"
-git push origin v0.2.0
+git tag -a v0.2.1 -m "agent-replaykit 0.2.1"
+git push origin v0.2.1
 ```
 
 ## 2. 发布后自检
 
 ```bash
-pip index versions replaykit          # 或 https://pypi.org/pypi/replaykit/json
-pipx run replaykit --version
-uvx replaykit doctor                  # 如果用户用 uv
+pip index versions agent-replaykit    # 或 https://pypi.org/pypi/agent-replaykit/json
+pipx run --spec agent-replaykit replaykit --version
+uvx --from agent-replaykit replaykit doctor   # 如果用户用 uv
 ```
+
+> `pipx run agent-replaykit` 会找不到可执行文件：分发包名与命令名不同，
+> 必须用 `--spec` / `--from` 显式指定包名。
 
 ## 3. 常见坑
 
@@ -69,5 +76,5 @@ uvx replaykit doctor                  # 如果用户用 uv
 
 ```bash
 python -m twine upload --repository testpypi dist/*
-pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple replaykit
+pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple agent-replaykit
 ```

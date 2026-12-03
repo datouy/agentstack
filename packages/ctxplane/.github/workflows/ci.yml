@@ -52,6 +52,8 @@ jobs:
           sys.exit(0 if code == 1 else 1)
 
       - name: Trace the sample transcript (demo 故意超预算，预期退出码 1)
+        # Windows 上默认 shell 是 pwsh，这段是 bash 语法，必须显式指定
+        shell: bash
         run: |
           set +e
           python run.py trace --dir examples/demo-repo --input examples/demo-repo/traces/session.jsonl

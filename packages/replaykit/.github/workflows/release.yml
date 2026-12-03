@@ -1,0 +1,110 @@
+name: release
+
+# 打 tag 即发布：v0.2.1 → PyPI（Trusted Publishing，无需 token）
+# 分发包名是 agent-replaykit（PyPI 上 replaykit 已被他人占用），命令仍是 replaykit
+# 维护者步骤见 RELEASING.md
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 只构建 + 校验，不上传
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 构建并校验产物
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 版本号三处一致 + tag 与版本一致
+        run: |
+          python - <<'PY'
+          import os, re, sys, tomllib
+
+          pyproject = tomllib.load(open("pyproject.toml", "rb"))["project"]
+          name = pyproject["name"]
+          version = pyproject["version"]
+
+          init = open("src/replaykit/__init__.py", encoding="utf-8").read()
+          init_version = re.search(r'__version__ = "([^"]+)"', init).group(1)
+
+          if not (name == "agent-replaykit"):
+              sys.exit(f"分发包名必须是 agent-replaykit（PyPI 上 replaykit 已被占用），实际是 {name}")
+          if version != init_version:
+              sys.exit(f"pyproject={version} 与 __init__.py={init_version} 不一致")
+
+          ref = os.environ.get("GITHUB_REF_NAME", "")
+          if ref.startswith("v") and ref != f"v{version}":
+              sys.exit(f"tag {ref} 与版本 {version} 不一致")
+          print(f"ok: {name} {version} (tag={ref or '-'})")
+          PY
+
+      - name: 安装构建工具
+        run: python -m pip install --upgrade build twine
+
+      - name: 构建 sdist + wheel
+        run: python -m build
+
+      - name: 校验元数据（twine check）
+        run: python -m twine check dist/*
+
+      - name: 产物里必须包含非 .py 资源
+        run: |
+          python - <<'PY'
+          import sys, zipfile, glob
+          wheel = glob.glob("dist/*.whl")[0]
+          names = zipfile.ZipFile(wheel).namelist()
+          required = ["replaykit/node_guard/guard.cjs", "replaykit/web/index.html"]
+          missing = [r for r in required if not any(n.endswith(r) for n in names)]
+          if missing:
+              sys.exit(f"wheel 缺少资源文件: {missing}")
+          print("wheel 资源检查通过:", len(names), "个文件")
+          PY
+
+      - name: 装到干净环境并跑冒烟测试
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/python -m pip install --quiet dist/*.whl
+          /tmp/venv/bin/replaykit --version
+          /tmp/venv/bin/replaykit doctor
+          cd /tmp && /tmp/venv/bin/python -m replaykit --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: 发布到 PyPI
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/agent-replaykit
+    permissions:
+      id-token: write # Trusted Publishing（OIDC）
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: 上传
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+          print-hash: true

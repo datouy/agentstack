@@ -1,0 +1,25 @@
+# 运行产物
+.replaykit/
+examples/demo/.out/
+_guard/
+guard.json
+netlog.jsonl
+run.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

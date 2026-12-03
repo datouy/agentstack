@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>replaykit 查看器</title>
+<style>
+  :root{
+    --bg:#0b0f16; --panel:#111722; --panel2:#141c29; --line:#222c3c;
+    --fg:#d8e0ec; --dim:#8996a9; --accent:#5aa0ff;
+    --llm:#4c8dff; --tool:#a86bff; --file:#2fbf71; --http:#e8a33d; --bad:#f0616d;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--fg); overflow:hidden;
+    font:14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    display:flex; flex-direction:column;
+  }
+  /* ---------- 顶部栏 ---------- */
+  #topbar{
+    flex:0 0 auto; display:flex; flex-wrap:wrap; align-items:center; gap:.4rem 1.1rem;
+    padding:.55rem .9rem; background:var(--panel); border-bottom:1px solid var(--line);
+  }
+  .brand{font-weight:700; letter-spacing:.02em; font-size:1.02rem}
+  .brand span{color:var(--accent); margin-left:.18em; font-weight:800}
+  .brand em{
+    font-style:normal; font-weight:400; font-size:.76rem; color:var(--dim);
+    margin-left:.7em; padding:.1em .5em; border:1px solid var(--line); border-radius:999px;
+  }
+  .meta{display:flex; flex-wrap:wrap; gap:.35rem}
+  .chip{
+    font-size:.78rem; color:var(--dim); background:var(--panel2); border:1px solid var(--line);
+    border-radius:6px; padding:.12em .55em; max-width:34em; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap;
+  }
+  .chip b{color:var(--fg); font-weight:600; margin-right:.45em; opacity:.75}
+  .source{
+    font:11px/1.4 var(--mono); color:#5f6b7d; margin-left:auto; max-width:40%;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  /* ---------- diff 分歧条 ---------- */
+  #diffbanner{
+    flex:0 0 auto; padding:.5rem .9rem; font-size:.86rem;
+    background:rgba(240,97,109,.12); border-bottom:1px solid rgba(240,97,109,.4);
+    color:#ffd9dc; white-space:pre-wrap;
+  }
+  #diffbanner.ok{background:rgba(47,191,113,.1); border-bottom-color:rgba(47,191,113,.35); color:#d5f7e3}
+  #diffbanner b{color:var(--bad)}
+  /* ---------- 主体 ---------- */
+  #main{flex:1 1 auto; display:flex; min-height:0}
+  #sidebar{
+    flex:0 0 24rem; display:flex; flex-direction:column; min-height:0;
+    background:var(--panel); border-right:1px solid var(--line);
+  }
+  #filters{
+    flex:0 0 auto; display:flex; gap:.4rem; align-items:center;
+    padding:.5rem .6rem; border-bottom:1px solid var(--line);
+  }
+  #q{
+    flex:1 1 auto; min-width:0; background:var(--bg); color:var(--fg);
+    border:1px solid var(--line); border-radius:6px; padding:.3em .5em; font-size:.82rem;
+  }
+  #q:focus{outline:1px solid var(--accent); border-color:var(--accent)}
+  #kindsel{
+    background:var(--bg); color:var(--fg); border:1px solid var(--line);
+    border-radius:6px; padding:.3em .3em; font-size:.8rem;
+  }
+  #count{font:11px/1 var(--mono); color:var(--dim); white-space:nowrap}
+  #timeline{
+    flex:1 1 auto; margin:0; padding:.35rem 0; list-style:none; overflow:auto; min-height:0;
+  }
+  li.item{
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:.3em .45em;
+    padding:.4rem .7rem; border-left:3px solid transparent; cursor:pointer;
+    border-bottom:1px solid rgba(34,44,60,.55);
+  }
+  li.item:hover{background:var(--panel2)}
+  li.item.active{background:#182236; border-left-color:var(--accent)}
+  li.item.divergent{background:rgba(240,97,109,.13); border-left-color:var(--bad)}
+  li.item.divergent .label{color:#ffd9dc}
+  .idx{font:11px/1 var(--mono); color:var(--dim); min-width:1.5em; text-align:right}
+  .side-tag{
+    font:10px/1 var(--mono); font-weight:700; border-radius:4px; padding:.15em .35em;
+    border:1px solid var(--line); color:var(--dim);
+  }
+  .side-tag.s-a{color:#9ecbff; border-color:#2b4a75}
+  .side-tag.s-b{color:#ffd9a0; border-color:#6b4d22}
+  .badge{
+    font:10px/1.5 var(--mono); font-weight:700; border-radius:4px; padding:0 .4em;
+    border:1px solid currentColor;
+  }
+  .b-llm{color:var(--llm)} .b-tool{color:var(--tool)} .b-file{color:var(--file)}
+  .b-http{color:var(--http)} .b-other{color:var(--dim)}
+  .label{
+    font:12px/1.45 var(--mono); color:#c9d4e3; flex:1 1 8em; min-width:0;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .sub{
+    flex:0 0 100%; font-size:.74rem; color:var(--dim);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-left:2em;
+  }
+  /* ---------- 右侧详情 ---------- */
+  #detail{
+    flex:1 1 auto; min-width:0; display:flex; flex-direction:column; min-height:0;
+    background:var(--bg); overflow:auto;
+  }
+  #diffpanel{flex:0 0 auto; padding:.7rem .9rem; border-bottom:1px solid var(--line)}
+  #diffpanel h3{margin:.1rem 0 .55rem; font-size:.9rem; color:#ffd9dc; font-weight:600}
+  #diffpanel h4{
+    margin:0 0 .35rem; font-size:.76rem; color:var(--dim); font-weight:600;
+    letter-spacing:.04em; text-transform:uppercase;
+  }
+  .sides{display:grid; grid-template-columns:1fr 1fr; gap:.7rem}
+  .side{
+    background:var(--panel); border:1px solid var(--line); border-radius:8px;
+    padding:.5rem .6rem; max-height:22rem; overflow:auto; min-width:0;
+  }
+  .side.s-a{border-color:#2b4a75} .side.s-b{border-color:#6b4d22}
+  table.deltas{width:100%; border-collapse:collapse; margin-top:.6rem; font:11px/1.5 var(--mono)}
+  table.deltas th, table.deltas td{
+    border:1px solid var(--line); padding:.25em .45em; text-align:left;
+    vertical-align:top; word-break:break-word;
+  }
+  table.deltas th{background:var(--panel2); color:var(--dim); font-weight:600}
+  table.deltas td.path{color:var(--accent); white-space:nowrap}
+  td .absent{color:#7a5560; font-style:italic}
+  #tabs{
+    flex:0 0 auto; display:flex; align-items:center; gap:.25rem;
+    padding:.45rem .8rem; border-bottom:1px solid var(--line); background:var(--panel);
+    position:sticky; top:0; z-index:2;
+  }
+  #tabs button{
+    font:inherit; font-size:.82rem; color:var(--dim); background:transparent;
+    border:1px solid transparent; border-radius:6px; padding:.22em .7em; cursor:pointer;
+  }
+  #tabs button:hover{color:var(--fg); background:var(--panel2)}
+  #tabs button.active{color:var(--fg); background:#182236; border-color:var(--line)}
+  #detailtitle{
+    margin-left:auto; font:11px/1.4 var(--mono); color:var(--dim);
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:55%;
+  }
+  #pane{flex:1 1 auto; padding:.7rem .9rem 2rem; min-height:0}
+  /* ---------- JSON 树 ---------- */
+  .json{font:12px/1.6 var(--mono)}
+  .ln{white-space:pre-wrap; word-break:break-word}
+  .ln.long{color:#e8edf5}
+  .k{color:#9ecbff}
+  .p{color:#6b7a8f}
+  .dim{color:var(--dim)}
+  .v.str{color:#b7e39a} .v.num{color:#f0c674} .v.bool{color:#f09bd0}
+  .v.null{color:#7a8798} .v.other{color:#c9d4e3}
+  details.fold>summary{cursor:pointer; list-style:none}
+  details.fold>summary::-webkit-details-marker{display:none}
+  details.fold>summary::before{content:"▸ "; color:#5f6b7d}
+  details.fold[open]>summary::before{content:"▾ "}
+  /* ---------- 空状态 ---------- */
+  #emptystate{
+    flex:1 1 auto; display:flex; flex-direction:column; justify-content:center;
+    align-items:center; gap:.5rem; padding:2rem; text-align:center;
+  }
+  #emptystate h2{margin:0; font-size:1.05rem; font-weight:600}
+  #emptystate p{margin:0; color:var(--dim); font-size:.85rem}
+  #emptystate pre{
+    margin:.4rem 0; padding:.7rem 1rem; background:var(--panel); border:1px solid var(--line);
+    border-radius:8px; font:12px/1.7 var(--mono); color:#c9d4e3; text-align:left;
+  }
+  .empty-error{color:var(--bad); font-size:.78rem}
+  [hidden]{display:none !important}
+  @media (max-width:900px){
+    #sidebar{flex-basis:16rem}
+    .sides{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<header id="topbar">
+  <div class="brand">replaykit<span>view</span><em>离线查看器 · 零第三方依赖</em></div>
+  <div class="meta" id="metachips"></div>
+  <div class="source" id="srcline"></div>
+</header>
+
+<div id="diffbanner" hidden></div>
+
+<main id="main" hidden>
+  <aside id="sidebar">
+    <div id="filters">
+      <input id="q" type="search" placeholder="过滤 kind / 文本…" autocomplete="off">
+      <select id="kindsel" title="按事件类型过滤">
+        <option value="">全部</option>
+        <option value="llm">llm</option>
+        <option value="tool">tool</option>
+        <option value="http">http</option>
+        <option value="file">file</option>
+      </select>
+      <span id="count">0 / 0</span>
+    </div>
+    <ul id="timeline"></ul>
+  </aside>
+
+  <section id="detail">
+    <div id="diffpanel" hidden></div>
+    <nav id="tabs">
+      <button type="button" data-tab="request" class="active">请求</button>
+      <button type="button" data-tab="response">响应</button>
+      <button type="button" data-tab="raw">原始 JSON</button>
+      <span id="detailtitle"></span>
+    </nav>
+    <div id="pane"><p class="dim">左侧选一条事件。</p></div>
+  </section>
+</main>
+
+<div id="emptystate" hidden>
+  <h2>还没有载入任何数据</h2>
+  <p>在仓库根目录跑（或 `python run.py view …`）：</p>
+  <pre>replaykit view --cassette &lt;file.cassette.json&gt;
+replaykit view --egress .replaykit/run-*/egress.jsonl
+replaykit view --a base.egress.jsonl --b head.egress.jsonl</pre>
+  <p>示例：<code>replaykit view --cassette examples/demo/demo.cassette.json</code></p>
+  <p class="empty-error"></p>
+</div>
+
+<script>
+'use strict';
+
+/* ===================================================================== */
+/* 状态                                                                  */
+/* ===================================================================== */
+const state = {
+  mode: '',
+  events: [],
+  diff: null,
+  summary: null,
+  selected: null,
+  tab: 'request',
+  firstIndex: 0
+};
+
+const MAX_DEPTH = 24;
+
+/* ===================================================================== */
+/* 小工具                                                                */
+/* ===================================================================== */
+function esc(value) {
+  return String(value === undefined || value === null ? '' : value).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function group(kind) {
+  const head = String(kind || '').split('.')[0];
+  if (head === 'llm' || head === 'tool' || head === 'http' || head === 'file') return head;
+  return head ? 'other' : 'other';
+}
+
+function reasonText(reason) {
+  const table = {
+    field_delta: '同一事件的语义字段变化',
+    replaced: '同位置事件被替换',
+    missing_in_b: '基线有、新 run 没有这一步',
+    extra_in_b: '新 run 多出这一步'
+  };
+  return table[reason] || String(reason || '');
+}
+
+async function fetchJSON(url) {
+  const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+  if (!response.ok) throw new Error('HTTP ' + response.status + ' · ' + url);
+  return await response.json();
+}
+
+function chip(label, value) {
+  return '<span class="chip"><b>' + esc(label) + '</b>' + esc(value) + '</span>';
+}
+
+/* ===================================================================== */
+/* JSON 树：2 空格缩进 + <details> 折叠 + 长文本 pre-wrap                 */
+/* ===================================================================== */
+function scalarText(value) {
+  if (typeof value === 'string') return JSON.stringify(value);
+  if (value === null) return 'null';
+  if (value === undefined) return 'undefined';
+  return String(value);
+}
+
+function scalarClass(value) {
+  if (value === null) return 'null';
+  if (typeof value === 'string') return 'str';
+  if (typeof value === 'number') return 'num';
+  if (typeof value === 'boolean') return 'bool';
+  return 'other';
+}
+
+function nodeHTML(value, key, depth) {
+  const pad = '  '.repeat(depth);
+  const label = key === null ? '' :
+    '<span class="k">' + esc(JSON.stringify(key)) + '</span><span class="p">: </span>';
+
+  if (depth > MAX_DEPTH) {
+    return '<div class="ln">' + pad + label + '<span class="p">…</span></div>';
+  }
+  if (Array.isArray(value)) {
+    if (!value.length) return '<div class="ln">' + pad + label + '<span class="p">[]</span></div>';
+    const inner = value.map(function (item) { return nodeHTML(item, null, depth + 1); }).join('');
+    return '<details class="fold" open><summary class="ln">' + pad + label +
+      '<span class="p">[</span><span class="dim">' + value.length + '</span><span class="p">]</span></summary>' +
+      inner + '<div class="ln">' + pad + '<span class="p">]</span></div></details>';
+  }
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value);
+    if (!keys.length) return '<div class="ln">' + pad + label + '<span class="p">{}</span></div>';
+    const inner = keys.map(function (k) { return nodeHTML(value[k], k, depth + 1); }).join('');
+    return '<details class="fold" open><summary class="ln">' + pad + label +
+      '<span class="p">{</span><span class="dim">' + keys.length + '</span><span class="p">}</span></summary>' +
+      inner + '<div class="ln">' + pad + '<span class="p">}</span></div></details>';
+  }
+  const long = typeof value === 'string' && value.length > 120 ? ' long' : '';
+  return '<div class="ln' + long + '">' + pad + label +
+    '<span class="v ' + scalarClass(value) + '">' + esc(scalarText(value)) + '</span></div>';
+}
+
+function valueHTML(value) {
+  return '<div class="json">' + nodeHTML(value, null, 0) + '</div>';
+}
+
+/* ===================================================================== */
+/* 顶部栏                                                                */
+/* ===================================================================== */
+function renderTopbar(summary) {
+  const metrics = summary.metrics || {};
+  const id = summary.id || '(无 id)';
+  const goal = summary.goal || '(未记录 goal)';
+  const count = metrics.interactions !== undefined && metrics.interactions !== null
+    ? metrics.interactions : (state.events.length || '?');
+  const kb = metrics.kb !== undefined && metrics.kb !== null ? metrics.kb + ' KB' : '?';
+  document.getElementById('metachips').innerHTML =
+    chip('模式', summary.mode) +
+    chip('id', id) +
+    chip('goal', goal) +
+    chip('事件', count) +
+    chip('体积', kb) +
+    chip('digest', summary.digest || '-');
+  const source = document.getElementById('srcline');
+  if (source) source.textContent = summary.source || '';
+  document.title = 'replaykit 查看器 · ' + (summary.id || summary.mode);
+}
+
+/* ===================================================================== */
+/* diff 模式                                                             */
+/* ===================================================================== */
+function deltaCell(value) {
+  if (value === '<absent>') return '<span class="absent">&lt;不存在&gt;</span>';
+  if (value !== null && typeof value === 'object') {
+    return esc(JSON.stringify(value));
+  }
+  return esc(scalarText(value));
+}
+
+function deltaTable(deltas) {
+  if (!deltas || !deltas.length) {
+    return '<p class="dim">该事件整步被替换 / 增删，没有字段级 delta。</p>';
+  }
+  const rows = deltas.map(function (d) {
+    return '<tr><td class="path">' + esc(d.path) + '</td><td>' + deltaCell(d.a) +
+      '</td><td>' + deltaCell(d.b) + '</td></tr>';
+  }).join('');
+  return '<table class="deltas"><thead><tr><th>path</th><th>a · 基线</th><th>b · 候选</th></tr></thead>' +
+    '<tbody>' + rows + '</tbody></table>';
+}
+
+function sideHTML(title, event, side) {
+  const body = event && Object.keys(event).length
+    ? valueHTML(event)
+    : '<p class="dim">该侧没有这条事件。</p>';
+  return '<div class="side s-' + side + '"><h4>' + esc(title) + '</h4>' + body + '</div>';
+}
+
+function renderDiff(summary, diff) {
+  const banner = document.getElementById('diffbanner');
+  const panel = document.getElementById('diffpanel');
+  banner.hidden = false;
+
+  if (!diff) {
+    banner.textContent = 'diff 数据不可用（服务端没有返回 /api/diff）。';
+    panel.hidden = true;
+    return;
+  }
+  if (diff.identical) {
+    banner.className = 'ok';
+    banner.textContent = '语义等价：' + (diff.a_len || 0) + ' 个事件 → ' +
+      (diff.b_len || 0) + ' 个事件，0 分歧（延迟 / token / span id 已被忽略）。';
+    panel.hidden = true;
+    return;
+  }
+
+  const first = diff.first_divergence || {};
+  const stepText = first.llm_step ? '（模型第 ' + first.llm_step + ' 步之后）' : '';
+  banner.className = '';
+  banner.innerHTML = '首个分歧：第 <b>' + esc(first.index) + '</b> 个事件' + esc(stepText) +
+    ' ' + esc(first.kind + ':' + first.name) + ' —— ' + esc(reasonText(first.reason)) +
+    '　<span class="dim">（a ' + esc(diff.a_len) + ' 个事件 · b ' + esc(diff.b_len) +
+    ' 个事件 · 共 ' + esc(diff.divergence_count) + ' 处分歧）</span>';
+
+  panel.hidden = false;
+  panel.innerHTML =
+    '<h3>分歧现场（左侧时间线里标红的就是这一条）</h3>' +
+    '<div class="sides">' +
+      sideHTML('a · 基线事件 #' + (first.index || '?'), first.a, 'a') +
+      sideHTML('b · 候选事件 #' + (first.index || '?'), first.b, 'b') +
+    '</div>' +
+    '<h3 style="margin-top:.8rem">字段级 delta</h3>' +
+    deltaTable(first.deltas) +
+    (diff.divergences && diff.divergences.length > 1
+      ? '<p class="dim" style="margin-top:.5rem">另有 ' + (diff.divergences.length - 1) +
+        ' 处分歧（`replaykit diff --format json` 看全量）。</p>'
+      : '');
+}
+
+/* ===================================================================== */
+/* 时间线                                                                */
+/* ===================================================================== */
+function renderTimeline() {
+  const list = document.getElementById('timeline');
+  const keyword = (document.getElementById('q').value || '').trim().toLowerCase();
+  const kind = document.getElementById('kindsel').value;
+  const shown = [];
+
+  for (const ev of state.events) {
+    if (kind && group(ev.kind) !== kind) continue;
+    if (keyword) {
+      const hay = [ev.index, ev.kind, ev.name, ev.label, ev.summary]
+        .join(' ').toLowerCase();
+      if (hay.indexOf(keyword) < 0) continue;
+    }
+    shown.push(ev);
+  }
+
+  list.innerHTML = shown.map(function (ev) {
+    const cls = ['item', 'k-' + group(ev.kind)];
+    if (state.firstIndex && ev.side_index === state.firstIndex) cls.push('divergent');
+    if (state.selected === ev.index) cls.push('active');
+    return '<li class="' + cls.join(' ') + '" data-index="' + ev.index + '">' +
+      '<span class="idx">' + esc(ev.index) + '</span>' +
+      (ev.side ? '<span class="side-tag s-' + ev.side + '">' + ev.side.toUpperCase() + '</span>' : '') +
+      '<span class="badge b-' + group(ev.kind) + '">' + esc(ev.kind) + '</span>' +
+      '<span class="label" title="' + esc(ev.label) + '">' + esc(ev.label) + '</span>' +
+      '<span class="sub">' + esc(ev.summary || '') + '</span>' +
+      '</li>';
+  }).join('');
+
+  document.getElementById('count').textContent = shown.length + ' / ' + state.events.length;
+
+  list.querySelectorAll('li.item').forEach(function (item) {
+    item.addEventListener('click', function () {
+      select(Number(item.dataset.index));
+    });
+  });
+}
+
+/* ===================================================================== */
+/* 详情面板                                                              */
+/* ===================================================================== */
+function paneValue(ev, tab) {
+  const raw = ev.raw || {};
+  if (tab === 'raw') return raw;
+  if (tab === 'request') {
+    if (raw.request !== undefined) return raw.request;
+    if (raw.arguments !== undefined) return { name: raw.name, arguments: raw.arguments };
+    return raw;
+  }
+  if (tab === 'response') {
+    if (raw.response !== undefined) return raw.response;
+    if (raw.result !== undefined) return { ok: raw.ok, result: raw.result };
+    return raw;
+  }
+  return raw;
+}
+
+async function renderDetail() {
+  const pane = document.getElementById('pane');
+  const ev = state.events.find(function (item) { return item.index === state.selected; });
+  if (!ev) {
+    pane.innerHTML = '<p class="dim">左侧选一条事件。</p>';
+    return;
+  }
+  if (!ev.raw) {
+    try {
+      ev.raw = await fetchJSON('/api/raw?index=' + ev.index);
+    } catch (err) {
+      pane.innerHTML = '<p class="empty-error">' + esc(err.message) + '</p>';
+      return;
+    }
+  }
+  document.getElementById('detailtitle').textContent =
+    '#' + ev.index + ' · ' + ev.kind + ' · ' + ev.name;
+  pane.innerHTML = valueHTML(paneValue(ev, state.tab));
+}
+
+function select(index) {
+  state.selected = index;
+  document.querySelectorAll('#timeline li.item').forEach(function (item) {
+    item.classList.toggle('active', Number(item.dataset.index) === index);
+  });
+  const ev = state.events.find(function (item) { return item.index === index; });
+  if (ev) {
+    document.getElementById('detailtitle').textContent =
+      '#' + ev.index + ' · ' + ev.kind + ' · ' + ev.name;
+  }
+  renderDetail();
+}
+
+/* ===================================================================== */
+/* 空状态 / 启动                                                         */
+/* ===================================================================== */
+function showEmpty(error) {
+  document.getElementById('main').hidden = true;
+  document.getElementById('diffbanner').hidden = true;
+  const box = document.getElementById('emptystate');
+  box.hidden = false;
+  if (error) box.querySelector('.empty-error').textContent = String(error.message || error);
+}
+
+async function boot() {
+  let summary;
+  try {
+    summary = await fetchJSON('/api/summary');
+  } catch (err) {
+    showEmpty(err);
+    return;
+  }
+  state.summary = summary;
+  if (!summary.mode) {
+    showEmpty(new Error('服务端没有给出 mode（数据为空？）'));
+    return;
+  }
+  state.mode = summary.mode;
+  document.getElementById('main').hidden = false;
+  renderTopbar(summary);
+
+  if (summary.mode === 'diff') {
+    try {
+      state.diff = await fetchJSON('/api/diff');
+    } catch (err) {
+      state.diff = null;
+    }
+    state.firstIndex = (summary.first_divergence && summary.first_divergence.index) || 0;
+    renderDiff(summary, state.diff);
+  }
+
+  try {
+    state.events = await fetchJSON('/api/events');
+  } catch (err) {
+    state.events = [];
+  }
+  if (!state.events.length) {
+    showEmpty(new Error('没有任何事件可以展示。'));
+    return;
+  }
+  renderTimeline();
+
+  const divergent = document.querySelector('#timeline li.divergent');
+  if (divergent) {
+    select(Number(divergent.dataset.index));
+    divergent.scrollIntoView({ block: 'center' });
+  } else {
+    select(state.events[0].index);
+  }
+
+  document.getElementById('q').addEventListener('input', renderTimeline);
+  document.getElementById('kindsel').addEventListener('change', renderTimeline);
+  document.querySelectorAll('#tabs button').forEach(function (button) {
+    button.addEventListener('click', function () {
+      state.tab = button.dataset.tab;
+      document.querySelectorAll('#tabs button').forEach(function (other) {
+        other.classList.toggle('active', other === button);
+      });
+      renderDetail();
+    });
+  });
+}
+
+window.__replaykitView = state;
+boot();
+</script>
+</body>
+</html>

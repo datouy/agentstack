@@ -1,0 +1,98 @@
+name: replaykit
+description: 离线回放录制好的 agent 运行，并把语义分歧/预算/工具白名单当 PR 门禁
+author: replaykit contributors
+branding:
+  icon: rewind
+  color: purple
+
+inputs:
+  cassette:
+    description: 单条 cassette 路径（与 suite 二选一）
+    required: false
+    default: ""
+  suite:
+    description: 目录，跑里面所有 *.cassette.json（与 cassette 二选一）
+    required: false
+    default: ""
+  command:
+    description: 要回放的 agent 命令，例如 "python -m your_agent"
+    required: true
+  assertions:
+    description: 断言文件；存在才会传
+    required: false
+    default: replaykit.assertions.json
+  baseline:
+    description: 基线 egress.jsonl（单条模式）
+    required: false
+    default: ""
+  format:
+    description: markdown | text | junit | sarif | json
+    required: false
+    default: markdown
+  python-version:
+    description: 运行回放用的 Python 版本
+    required: false
+    default: "3.12"
+
+outputs:
+  report:
+    description: 报告文件路径
+    value: ${{ steps.gate.outputs.report }}
+  status:
+    description: gate 退出码（0 通过 / 1 违规）
+    value: ${{ steps.gate.outputs.status }}
+
+runs:
+  using: composite
+  steps:
+    - name: 准备 Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: 安装 replaykit（零第三方依赖）
+      shell: bash
+      run: python -m pip install --quiet --disable-pip-version-check "${{ github.action_path }}"
+
+    - name: 回放 + 门禁
+      id: gate
+      shell: bash
+      env:
+        IN_CASSETTE: ${{ inputs.cassette }}
+        IN_SUITE: ${{ inputs.suite }}
+        IN_ASSERTIONS: ${{ inputs.assertions }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        IN_FORMAT: ${{ inputs.format }}
+        IN_COMMAND: ${{ inputs.command }}
+      run: |
+        set -uo pipefail
+        report="${RUNNER_TEMP}/replaykit-report.md"
+        args=(--format "$IN_FORMAT" --out "$report")
+
+        if [ -n "$IN_ASSERTIONS" ] && [ -f "$IN_ASSERTIONS" ]; then
+          args+=(--assertions "$IN_ASSERTIONS")
+        fi
+        if [ -n "$IN_BASELINE" ] && [ -f "$IN_BASELINE" ]; then
+          args+=(--baseline "$IN_BASELINE")
+        fi
+        if [ -n "$IN_SUITE" ]; then
+          args+=(--suite "$IN_SUITE")
+        elif [ -n "$IN_CASSETTE" ]; then
+          args+=(--cassette "$IN_CASSETTE")
+        else
+          echo "::error::replaykit: 需要 inputs.cassette 或 inputs.suite"
+          exit 2
+        fi
+
+        # 不转义：command 本来就应该按空格切分成 argv
+        # shellcheck disable=SC2086
+        replaykit gate "${args[@]}" -- $IN_COMMAND
+        status=$?
+
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+        if [ -f "$report" ]; then
+          cat "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit $status

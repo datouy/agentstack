@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.mypy_cache/
+.pytest_cache/
+.tox/
+.coverage
+coverage.xml
+htmlcov/
+
+# drygate artifacts
+plandiff.json
+*.sarif
+gate.md
+gate.xml
+.drygate/
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# demo output is regenerated, but the committed sample plandiff stays tracked
+!examples/demo-agent/plandiff.json

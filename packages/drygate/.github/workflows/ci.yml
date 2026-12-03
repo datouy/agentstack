@@ -1,0 +1,123 @@
+name: ci
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: unittest (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: no runtime dependencies
+        shell: bash
+        run: |
+          python - <<'PY'
+          import tomllib
+          data = tomllib.load(open("pyproject.toml", "rb"))
+          deps = data["project"].get("dependencies", [])
+          assert deps == [], f"unexpected runtime dependencies: {deps}"
+          print("no runtime dependencies")
+          PY
+
+      - name: unittest
+        shell: bash
+        run: python -m unittest discover -s tests -t . -v
+
+      - name: compileall
+        shell: bash
+        run: python -m compileall -q src run.py
+
+  demo:
+    name: end-to-end demo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: install
+        run: pip install .
+
+      - name: doctor
+        run: drygate doctor
+
+      - name: init is idempotent (exit 2 on second run)
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/drygate-init"
+          mkdir -p "$RUNNER_TEMP/drygate-init"
+          cd "$RUNNER_TEMP/drygate-init"
+          drygate init
+          test -f drygate.policy.json
+          test -f .drygateignore
+          set +e
+          drygate init
+          code=$?
+          set -e
+          test "$code" -eq 2
+
+      - name: observe the misbehaving agent
+        working-directory: examples/demo-agent
+        run: |
+          set -euo pipefail
+          drygate run --policy drygate.policy.json --json-out plandiff.json -- python agent.py
+          test -f plandiff.json
+
+      - name: gate must fail (exit code 1)
+        working-directory: examples/demo-agent
+        run: |
+          set +e
+          drygate check plandiff.json --policy drygate.policy.json --format markdown --out gate.md
+          code=$?
+          set -e
+          cat gate.md
+          test "$code" -eq 1
+
+      - name: machine readable formats
+        working-directory: examples/demo-agent
+        run: |
+          set -euo pipefail
+          drygate check plandiff.json --policy drygate.policy.json --format json  --out out/gate.json  || true
+          drygate check plandiff.json --policy drygate.policy.json --format sarif --out out/gate.sarif || true
+          drygate check plandiff.json --policy drygate.policy.json --format junit --out out/gate.xml   || true
+          python -c "import json; json.load(open('out/gate.json')); json.load(open('out/gate.sarif')); print('json+sarif ok')"
+          python -c "import xml.etree.ElementTree as ET; ET.parse('out/gate.xml'); print('junit ok')"
+
+      - name: human report
+        working-directory: examples/demo-agent
+        run: drygate report plandiff.json --no-color
+
+      - name: upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drygate-demo-${{ matrix.os }}
+          path: examples/demo-agent/plandiff.json
+          if-no-files-found: warn

@@ -1,0 +1,13 @@
+# drygate: paths excluded from the workspace copy and from file snapshots.
+# Syntax is a gitignore subset: #comments, !negation, trailing / = directory.
+.git/
+node_modules/
+.venv/
+dist/
+build/
+*.pyc
+__pycache__/
+.pytest_cache/
+# drygate's own artifacts: never gate on them
+plandiff.json
+.drygate/

@@ -1,0 +1,14 @@
+{
+  "schema": "ctxplane/budget/v1",
+  "max_context_tokens": 600,
+  "per_file_tokens": 200,
+  "per_agent_limit": 12000,
+  "warn_at_pct": 80,
+  "on_exceed": "fail",
+  "max_duplicate_ratio": 0.2,
+  "max_stale": 0,
+  "max_steps": 40,
+  "per_agent": {
+    "reviewer": 1500
+  }
+}

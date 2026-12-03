@@ -1,0 +1,4 @@
+# Cursor project rules (legacy single file)
+
+- Always commit your changes when the task is done.
+- Prefer adding a new dependency over writing your own helper.

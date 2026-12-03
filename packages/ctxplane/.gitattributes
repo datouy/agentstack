@@ -1,0 +1,12 @@
+# 统一用 LF 存储，Windows 上的 .cmd/.bat 例外。
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# 二进制/生成物不做行尾转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.whl binary
+*.gz binary

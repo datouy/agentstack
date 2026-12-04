@@ -12,6 +12,8 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
@@ -146,28 +148,27 @@ def take_snapshot(
                 if full.is_symlink():
                     continue
                 stat = full.stat()
-            except OSError:
-                continue
+            except OSError as exc:
+                raise SnapshotError(f"cannot stat {full}: {exc}") from exc
             if not os.path.isfile(full):
                 continue
             digest: Optional[str] = None
             if stat.st_size <= min(max_hash_bytes, content_max_bytes) and stash is not None:
                 try:
                     data = full.read_bytes()
-                except OSError:
-                    data = None
-                if data is not None:
-                    digest = hashlib.sha256(data).hexdigest()
-                    if b"\x00" not in data[:8192] and len(data) <= content_max_bytes:
-                        try:
-                            stash_blob(stash, digest, data)
-                        except OSError:  # pragma: no cover - disk full etc.
-                            pass
+                except OSError as exc:
+                    raise SnapshotError(f"cannot read {full}: {exc}") from exc
+                digest = hashlib.sha256(data).hexdigest()
+                if b"\x00" not in data[:8192] and len(data) <= content_max_bytes:
+                    try:
+                        stash_blob(stash, digest, data)
+                    except OSError:  # pragma: no cover - disk full etc.
+                        pass
             elif stat.st_size <= max_hash_bytes:
                 try:
                     digest, _ = hash_file(full)
-                except OSError:
-                    digest = None
+                except OSError as exc:
+                    raise SnapshotError(f"cannot hash {full}: {exc}") from exc
             states[rel] = FileState(
                 size=stat.st_size,
                 sha256=digest,
@@ -181,21 +182,29 @@ def copy_workspace(
     src: "Path | str",
     dst: "Path | str",
     ignore: "IgnoreRules | None" = None,
+    *,
+    copy_mode: str = "auto",
+    stats: Optional[Dict[str, int]] = None,
+    workers: Optional[int] = None,
 ) -> int:
     """Copy the files of *src* into *dst* honouring the ignore rules.
 
     Returns the number of copied files.  Directory structure is created on
-    demand; empty directories are skipped.
+    demand; empty directories are skipped.  ``copy_mode`` can be ``auto``
+    (reflink when the filesystem supports it), ``reflink`` (fail instead of
+    falling back), or ``copy`` (always use the portable path).
     """
     src_path = Path(src)
     dst_path = Path(dst)
     if not src_path.is_dir():
         raise SnapshotError(f"source is not a directory: {src_path}")
+    if copy_mode not in {"auto", "reflink", "copy"}:
+        raise SnapshotError(f"unknown copy mode: {copy_mode!r}")
     if ignore is None:
         ignore = load_ignore_rules(src_path)
     dst_path.mkdir(parents=True, exist_ok=True)
 
-    copied = 0
+    pairs: list[tuple[Path, Path]] = []
     for dirpath, dirnames, filenames in os.walk(src_path, followlinks=False):
         here = Path(dirpath)
         try:
@@ -220,10 +229,88 @@ def copy_workspace(
             if source.is_symlink() or not source.is_file():
                 continue
             target = dst_path / rel
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
-            except OSError as exc:
-                raise SnapshotError(f"cannot copy {source} -> {target}: {exc}") from exc
-            copied += 1
+            pairs.append((source, target))
+
+    def copy_one(pair: tuple[Path, Path]) -> int:
+        source, target = pair
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if copy_mode != "copy" and _reflink_file(source, target):
+                return 1
+            if copy_mode == "reflink":
+                raise SnapshotError(
+                    f"filesystem does not support reflink for {source} -> {target}"
+                )
+            shutil.copy2(source, target)
+            return 0
+        except OSError as exc:
+            raise SnapshotError(f"cannot copy {source} -> {target}: {exc}") from exc
+
+    worker_count = max(1, min(workers or min(8, os.cpu_count() or 1), max(1, len(pairs))))
+    if len(pairs) < 128 or worker_count == 1:
+        reflinked = sum(copy_one(pair) for pair in pairs)
+    else:
+        with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="drygate-copy") as pool:
+            reflinked = sum(pool.map(copy_one, pairs))
+    copied = len(pairs)
+    if stats is not None:
+        stats.update({
+            "files": copied,
+            "reflinked": reflinked,
+            "copied": copied - reflinked,
+            "workers": worker_count,
+        })
     return copied
+
+
+def _reflink_file(source: Path, target: Path) -> bool:
+    """Clone one file when the platform supports copy-on-write.
+
+    Linux uses FICLONE and macOS uses clonefile.  A missing ioctl, an
+    unsupported filesystem, or two different filesystems returns False so the
+    caller can use the portable copy path.
+    """
+    if sys.platform.startswith("linux"):
+        src_fd = None
+        dst_fd = None
+        try:
+            import fcntl
+
+            src_fd = os.open(source, os.O_RDONLY)
+            dst_fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fcntl.ioctl(dst_fd, 0x40049409, src_fd)  # Linux FICLONE
+        except (ImportError, OSError):
+            try:
+                if target.exists():
+                    target.unlink()
+            except OSError:
+                pass
+            return False
+        else:
+            shutil.copystat(source, target, follow_symlinks=False)
+            return True
+        finally:
+            for descriptor in (dst_fd, src_fd):
+                if descriptor is not None:
+                    try:
+                        os.close(descriptor)
+                    except OSError:
+                        pass
+    elif sys.platform == "darwin":
+        try:
+            import ctypes
+
+            libc = ctypes.CDLL(None, use_errno=True)
+            clonefile = libc.clonefile
+            clonefile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int]
+            clonefile.restype = ctypes.c_int
+            if clonefile(os.fsencode(source), os.fsencode(target), 0) == 0:
+                return True
+        except (AttributeError, OSError):
+            pass
+        try:
+            if target.exists():
+                target.unlink()
+        except OSError:
+            pass
+    return False

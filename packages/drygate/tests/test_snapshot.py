@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from drygate.ignore import IgnoreRules, load_ignore_rules
 from drygate.plandiff import DiffOptions, compute_file_changes, summarize
@@ -74,6 +75,15 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(SnapshotError):
             take_snapshot(self.root / "nope")
 
+    def test_unreadable_file_fails_closed(self) -> None:
+        _write(self.root, "unreadable.txt", "content")
+        with patch(
+            "drygate.snapshot.hash_file",
+            side_effect=PermissionError("read denied"),
+        ):
+            with self.assertRaisesRegex(SnapshotError, "cannot hash.*read denied"):
+                take_snapshot(self.root)
+
     def test_file_as_root_raises(self) -> None:
         target = _write(self.root, "file.txt", "x")
         with self.assertRaises(SnapshotError):
@@ -87,6 +97,40 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(copied, 1)
         self.assertTrue((dest / "src" / "main.py").is_file())
         self.assertFalse((dest / "node_modules").exists())
+
+    def test_copy_workspace_reports_portable_fallback(self) -> None:
+        _write(self.root, "src/main.py", "print(1)\n")
+        dest = Path(self._tmp.name) / "copy"
+        stats = {}
+        with patch("drygate.snapshot._reflink_file", return_value=False):
+            copied = copy_workspace(self.root, dest, copy_mode="auto", stats=stats)
+        self.assertEqual(copied, 1)
+        self.assertEqual(stats, {"files": 1, "reflinked": 0, "copied": 1, "workers": 1})
+
+    def test_required_reflink_fails_cleanly_when_unsupported(self) -> None:
+        _write(self.root, "src/main.py", "print(1)\n")
+        dest = Path(self._tmp.name) / "copy"
+        with patch("drygate.snapshot._reflink_file", return_value=False):
+            with self.assertRaisesRegex(SnapshotError, "does not support reflink"):
+                copy_workspace(self.root, dest, copy_mode="reflink")
+
+    def test_copy_is_write_isolated(self) -> None:
+        source = _write(self.root, "src/main.py", "before\n")
+        dest = Path(self._tmp.name) / "copy"
+        copy_workspace(self.root, dest, copy_mode="copy")
+        target = dest / "src" / "main.py"
+        target.write_text("after\n", encoding="utf-8")
+        self.assertEqual(source.read_text(encoding="utf-8"), "before\n")
+
+    def test_parallel_copy_preserves_all_files(self) -> None:
+        for index in range(130):
+            _write(self.root, f"many/{index:03d}.txt", str(index))
+        dest = Path(self._tmp.name) / "copy"
+        stats = {}
+        copied = copy_workspace(self.root, dest, copy_mode="copy", stats=stats)
+        self.assertEqual(copied, 130)
+        self.assertGreater(stats["workers"], 1)
+        self.assertEqual((dest / "many" / "129.txt").read_text(encoding="utf-8"), "129")
 
 
 class DiffTests(unittest.TestCase):

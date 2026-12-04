@@ -187,23 +187,45 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_ERROR
 
     temp_workspace: Optional[Path] = None
+    copy_stats: Dict[str, int] = {}
+    copy_elapsed_ms = 0.0
     if workdir_mode == "copy":
         try:
             temp_workspace = Path(tempfile.mkdtemp(prefix="drygate-ws-"))
-            copied = copy_workspace(target_dir, temp_workspace, ignore)
+            copy_started = time.time()
+            copied = copy_workspace(
+                target_dir,
+                temp_workspace,
+                ignore,
+                copy_mode=args.copy_mode,
+                stats=copy_stats,
+            )
+            copy_elapsed_ms = round((time.time() - copy_started) * 1000, 3)
         except (SnapshotError, OSError) as exc:
+            if temp_workspace is not None:
+                shutil.rmtree(temp_workspace, ignore_errors=True)
             _eprint(f"{PROG}: cannot prepare workspace copy: {exc}")
             return EXIT_ERROR
         workdir = temp_workspace
         if not args.quiet:
-            print(f"workspace copy: {copied} files -> {workdir}")
+            strategy = (
+                "reflink" if copy_stats.get("reflinked") == copied
+                else "mixed" if copy_stats.get("reflinked")
+                else "copy"
+            )
+            print(
+                f"workspace copy: {copied} files ({strategy}, {copy_elapsed_ms:.1f} ms)"
+                f" -> {workdir}"
+            )
     else:
         workdir = target_dir
 
+    effective_allow_hosts = [] if args.offline_proxy else policy.allow_hosts
+    effective_mode = "strict" if args.offline_proxy else policy.mode
     session = ObservationSession(
-        allow_hosts=policy.allow_hosts,
+        allow_hosts=effective_allow_hosts,
         deny_hosts=policy.deny_hosts,
-        mode=policy.mode,
+        mode=effective_mode,
         base_dir=args.obs_dir,
     )
 
@@ -274,7 +296,13 @@ def cmd_run(args: argparse.Namespace) -> int:
             "cwd": str(target_dir),
             "workdir": str(workdir),
             "workdir_mode": workdir_mode,
+            "workspace_copy": {
+                **copy_stats,
+                "mode": args.copy_mode,
+                "elapsed_ms": copy_elapsed_ms,
+            } if workdir_mode == "copy" else {"files": 0, "mode": "in-place"},
             "policy": str(policy_path),
+            "proxy_mode": "offline" if args.offline_proxy else "policy",
             "exit_code": exit_code,
             "timed_out": timed_out,
             "duration_s": round(run_duration, 3),
@@ -505,6 +533,17 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("copy", "in-place"),
         default="copy",
         help="copy=在临时副本里跑（默认）；in-place=原地跑（先快照）",
+    )
+    run_parser.add_argument(
+        "--copy-mode",
+        choices=("auto", "reflink", "copy"),
+        default="auto",
+        help="工作区复制策略：auto=优先 reflink 后回退；reflink=要求支持；copy=兼容路径",
+    )
+    run_parser.add_argument(
+        "--offline-proxy",
+        action="store_true",
+        help="录制所有出网目标但拒绝非 loopback 转发（供嵌套离线回放使用）",
     )
     run_parser.add_argument("--json-out", default="plandiff.json", help="plandiff 输出路径")
     run_parser.add_argument("--keep-workdir", action="store_true", help="保留临时工作区便于排查")

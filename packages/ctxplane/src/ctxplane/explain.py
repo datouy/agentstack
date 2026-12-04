@@ -99,7 +99,7 @@ class ExplainResult:
 
     def to_text(self, preview: int = 4) -> str:
         lines: List[str] = []
-        lines.append("ctxplane explain - what the agent actually sees")
+        lines.append("ctxplane explain - simulated context selection")
         lines.append(f"target files : {', '.join(self.targets) if self.targets else '<all files>'}")
         lines.append(
             f"budget       : {self.limit} tokens~ ({self.budget_source})"

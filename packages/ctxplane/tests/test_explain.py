@@ -80,7 +80,7 @@ class ExplainTest(TempRepoMixin):
         self.assertIn("kept", payload)
         self.assertIn("cut", payload)
         text = result.to_text(preview=2)
-        self.assertIn("what the agent actually sees", text)
+        self.assertIn("simulated context selection", text)
         self.assertIn("KEPT", text)
         self.assertIn("CUT", text)
 

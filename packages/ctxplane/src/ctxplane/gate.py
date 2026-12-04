@@ -113,6 +113,7 @@ def _status_from_severities(findings: Sequence[Finding], strict: bool = False) -
 def run_gate(
     root: Path,
     budget_path: Optional[Path] = None,
+    manifest_path: Optional[Path] = None,
     transcript_path: Optional[Path] = None,
     per_agent_limit: Optional[int] = None,
     strict: bool = False,
@@ -120,8 +121,9 @@ def run_gate(
     """Run every gate check and return a :class:`GateResult`."""
     root = Path(root)
     budget_path = Path(budget_path) if budget_path else root / BUDGET_NAME
+    manifest_path = Path(manifest_path) if manifest_path else root / MANIFEST_NAME
     budget: Budget = load_budget(budget_path)
-    report = run_lint(root, budget_path=budget_path)
+    report = run_lint(root, budget_path=budget_path, manifest_path=manifest_path)
     result = GateResult(lint=report)
     result.stats = {
         "entries": report.stats.get("entries", 0),

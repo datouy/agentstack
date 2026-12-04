@@ -90,6 +90,15 @@ class GatePassTest(TempRepoMixin):
         self.assertEqual(result.exit_code(strict=True), 0)
         self.assertIn("ctxplane gate - **PASS**", render_markdown(result, root))
 
+    def test_gate_can_use_a_manifest_outside_the_workspace(self) -> None:
+        root = self.repo(CLEAN_REPO)
+        manifest_path = root.parent / f"{root.name}.manifest.json"
+        self.addCleanup(manifest_path.unlink, missing_ok=True)
+        build_manifest(root).dump(manifest_path)
+        result = run_gate(root, manifest_path=manifest_path)
+        self.assertEqual(result.status, "pass")
+        self.assertEqual(result.checks[0].status, "pass")
+
     def test_transcript_overrun_fails_gate(self) -> None:
         root = self.repo(CLEAN_REPO)
         build_manifest(root).dump(root / MANIFEST_NAME)

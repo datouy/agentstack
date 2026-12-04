@@ -10,7 +10,7 @@ Every subcommand is real work, not a stub:
 ``trace``     per agent/subagent/worktree token accounting from a transcript
 ``gate``      combined CI gate, markdown/SARIF/JUnit/JSON
 ``handoff``   structured ``handoff.json`` for the next agent
-``explain``   what the agent actually sees after priority + scope + budget
+``explain``   simulate selection after priority + scope + budget
 ``doctor``    environment self check
 ============  ==================================================================
 """
@@ -256,10 +256,14 @@ def cmd_gate(args: argparse.Namespace) -> int:
     transcript_path = _resolve(root, args.transcript)
     if transcript_path is not None and not transcript_path.exists():
         return _fail(f"transcript not found: {transcript_path}")
+    manifest_path = _resolve(root, args.manifest)
+    if args.manifest and (manifest_path is None or not manifest_path.exists()):
+        return _fail(f"manifest not found: {manifest_path}")
     try:
         result = run_gate(
             root,
             budget_path=_resolve(root, args.budget),
+            manifest_path=manifest_path,
             transcript_path=transcript_path,
             per_agent_limit=args.per_agent_limit,
             strict=args.strict,
@@ -301,7 +305,7 @@ def cmd_handoff(args: argparse.Namespace) -> int:
 
 
 def cmd_explain(args: argparse.Namespace) -> int:
-    """``ctx explain`` - what the agent actually sees."""
+    """``ctx explain`` - simulate a common context loader's selection."""
     root = _root(args)
     if not root.exists():
         return _fail(f"root does not exist: {root}")
@@ -407,6 +411,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_gate = sub.add_parser("gate", help="combined gate: lint errors + budget + transcript, as PR comment / SARIF / JUnit")
     _add_common(p_gate)
     p_gate.add_argument("--budget", default=None)
+    p_gate.add_argument(
+        "--manifest",
+        default=None,
+        help=f"manifest file (default: <dir>/{MANIFEST_NAME})",
+    )
     p_gate.add_argument("--transcript", default=None, help="transcript to include in the gate")
     p_gate.add_argument("--format", default="markdown", choices=GATE_FORMATS)
     p_gate.add_argument("--out", default=None, help="write the report to a file instead of stdout")
@@ -423,7 +432,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_handoff.add_argument("--top", type=int, default=10, help="how many top-priority rules to include")
     p_handoff.set_defaults(func=cmd_handoff)
 
-    p_explain = sub.add_parser("explain", help="show what the agent actually sees for a target file")
+    p_explain = sub.add_parser(
+        "explain", help="simulate what a common context loader would select for a target file"
+    )
     _add_common(p_explain)
     p_explain.add_argument("path", nargs="?", default=None, help="target file (e.g. src/app.py)")
     p_explain.add_argument("--files", default=None, help="comma separated target files")

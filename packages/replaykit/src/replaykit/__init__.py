@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.2.1"
+__version__ = "0.2.3"
 
 from .cassette import Cassette, build_cassette, load_cassette, save_cassette  # noqa: E402
 from .diff import DiffResult, diff_events, diff_runs  # noqa: E402

@@ -3,6 +3,18 @@
 所有值得注意的变更都记在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [SemVer](https://semver.org/lang/zh-CN/)。
 
+## [0.1.2] - 2026-12-04
+
+### Added
+- `run --offline-proxy`：记录所有出网目标，但拒绝非 loopback 转发，供嵌套 cassette 回放使用。
+- `run --copy-mode auto|reflink|copy`：优先 reflink / copy-on-write，失败后并行普通复制；
+  `reflink` 模式在文件系统不支持时明确失败。
+- `workspace_copy` 统计新增耗时、reflink 数、回退复制数和 worker 数。
+
+### Changed
+- 工作区复制从逐文件串行 `shutil.copy2()` 改为最多 8 个 I/O worker 的并行回退路径。
+- 文件快照遇到无法读取或无法计算哈希的文件时明确失败，不再静默生成漏项的 plandiff。
+
 ## [0.1.1] - 2026-12-03
 
 ### Added

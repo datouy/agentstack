@@ -10,6 +10,25 @@
 - MCP `tools/call` 事件级回放
 - `diff --three-way`（基线 / 候选 / 线上真实 trace）
 
+## [0.2.3] - 2026-12-04
+
+### Added
+- `replaykit gate --run-dir <dir>` 从已保存的 `run.json`、`egress.jsonl`、日志和未命中记录
+  重建运行结果，不再重新启动 agent。产物计数、退出码和 JSONL 会先校验，坏产物按输入错误处理。
+- `--allow-exit-code` 覆盖断言文件中的 `allow_exit_codes`。
+- gate JSON 明确写入 `schema: replaykit/gate@1`。
+
+## [0.2.2] - 2026-12-04
+
+### Added
+- 嵌套观测模式：`REPLAYKIT_KEEP_PROXY=1` 时保留调用方注入的上游代理，
+  `REPLAYKIT_HOOK_DRYGATE=1` 时复用 drygate 的 Python 命令日志，避免两套
+  `sitecustomize` 同时抢位。
+- `--isolate` 在 Linux / macOS 上先尝试文件系统 copy-on-write，再回退普通复制。
+
+### Changed
+- 与 `agentstack 0.3.0` 配合时，cassette 回放和副作用观测共享一次执行、一个临时工作区。
+
 ## [0.2.1] - 2026-12-03
 
 ### Added

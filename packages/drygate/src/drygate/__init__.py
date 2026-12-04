@@ -7,7 +7,7 @@ policy-as-code file.
 
 from __future__ import annotations
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 #: Identifier written into every plandiff document.
 PLANDIFF_SCHEMA = "drygate/plandiff@1"

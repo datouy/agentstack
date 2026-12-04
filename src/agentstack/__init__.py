@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.2"
+__version__ = "0.3.1"
 
 #: 写进每一份 session.json 的标识。
 SESSION_SCHEMA = "agentstack/session@1"

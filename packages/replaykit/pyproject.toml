@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,17 +7,16 @@ build-backend = "setuptools.build_meta"
 # （Zeeshan Khan，鼠标键盘录制库，0.2.0）。安装用 agent-replaykit，
 # 使用仍然是 `pip install agent-replaykit` → `replaykit ...` / `import replaykit`。
 name = "agent-replaykit"
-version = "0.2.1"
+version = "0.2.3"
 description = "VCR for coding agents: record a failed run into a git-committable cassette, replay it offline for free, semantically diff the divergence, and bisect the commit that broke it."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "replaykit contributors" }]
 keywords = ["llm", "agent", "replay", "cassette", "vcr", "bisect", "testing", "observability"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Topic :: Software Development :: Testing",
 ]
@@ -27,9 +26,9 @@ dependencies = []
 replaykit = "replaykit.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/datouy/replaykit"
-Issues = "https://github.com/datouy/replaykit/issues"
-Changelog = "https://github.com/datouy/replaykit/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/datouy/agentstack/tree/main/packages/replaykit"
+Issues = "https://github.com/datouy/agentstack/issues"
+Changelog = "https://github.com/datouy/agentstack/blob/main/packages/replaykit/CHANGELOG.md"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

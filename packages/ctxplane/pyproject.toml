@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,7 +8,7 @@ version = "0.1.1"
 description = "Agent Context Control Plane: compile AGENTS.md / CLAUDE.md / GEMINI.md / .cursor rules / skills / MCP / ADR / repo-map into one context.manifest.json, lint cross-tool semantic conflicts and drift, attribute tokens by semantic source, account for runtime tokens per agent/subagent, and gate CI on budget."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 authors = [{ name = "ctxplane contributors" }]
 keywords = [
   "agents",
@@ -24,7 +24,6 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
   "Topic :: Software Development :: Quality Assurance",
@@ -35,8 +34,9 @@ dependencies = []
 ctx = "ctxplane.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/datouy/ctxplane"
-Issues = "https://github.com/datouy/ctxplane/issues"
+Homepage = "https://github.com/datouy/agentstack/tree/main/packages/ctxplane"
+Issues = "https://github.com/datouy/agentstack/issues"
+Changelog = "https://github.com/datouy/agentstack/blob/main/packages/ctxplane/CHANGELOG.md"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

@@ -145,6 +145,15 @@ if _CFG.get("freeze_uuid"):
         return _uuid.UUID(int=_counter[0], version=4)
 
     _uuid.uuid4 = _uuid4
+
+if os.environ.get("REPLAYKIT_HOOK_DRYGATE") == "1":
+    # agentstack single-run nests replaykit under drygate.  Keep one
+    # sitecustomize owning socket policy while reusing drygate's command hook.
+    try:
+        from drygate.netguard import install_command_log
+        install_command_log(os.environ.get("DRYGATE_CMDLOG", ""))
+    except Exception:
+        pass
 '''
 
 
@@ -233,10 +242,17 @@ class Sandbox:
         README 的语言支持矩阵里如实写明。
         """
         env = dict(os.environ)
-        for noisy in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy",
-                      "https_proxy", "all_proxy", "NO_PROXY", "no_proxy",
-                      "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "REPLAYKIT_GUARD_CONFIG"):
-            env.pop(noisy, None)
+        keep_proxy = env.get("REPLAYKIT_KEEP_PROXY") == "1"
+        noisy = [
+            "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "REPLAYKIT_GUARD_CONFIG",
+        ]
+        if not keep_proxy:
+            noisy.extend([
+                "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy",
+                "https_proxy", "all_proxy", "NO_PROXY", "no_proxy",
+            ])
+        for item in noisy:
+            env.pop(item, None)
         existing = env.get("PYTHONPATH", "")
         parts = [str(self.guard_dir)]
         if existing:

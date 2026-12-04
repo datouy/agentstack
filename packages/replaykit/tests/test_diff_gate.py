@@ -1,6 +1,8 @@
 """语义 diff 与 CI 门禁。"""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -9,7 +11,7 @@ from pathlib import Path
 
 from support import make_cassette, write_mini_agent
 
-from replaykit.cassette import build_cassette
+from replaykit.cassette import build_cassette, save_cassette
 from replaykit.diff import diff_events, flatten_deltas
 from replaykit.gate import (
     DEFAULT_ASSERTIONS,
@@ -18,7 +20,7 @@ from replaykit.gate import (
     load_assertions,
     render,
 )
-from replaykit.runner import run_agent
+from replaykit.runner import load_run_result, run_agent
 from replaykit.schema import E_LLM, E_TOOL
 
 
@@ -195,6 +197,64 @@ class GateTest(unittest.TestCase):
         gate = evaluate(self._run("r5"), self.cassette, {})
         with self.assertRaises(ValueError):
             render(gate, "html")
+
+    def test_run_dir_reconstructs_saved_evidence_without_rerunning(self) -> None:
+        original = self._run("saved")
+        loaded = load_run_result(original.run_dir)
+        self.assertEqual(loaded.exit_code, original.exit_code)
+        self.assertEqual(loaded.egress, original.egress)
+        self.assertEqual(loaded.unmatched, original.unmatched)
+        self.assertEqual(loaded.run_json, original.run_json)
+
+        from replaykit.cli import EXIT_OK, main
+
+        cassette_path = save_cassette(self.cassette, self.tmp / "saved.cassette.json")
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = main([
+                "gate", "--cassette", str(cassette_path),
+                "--run-dir", str(original.run_dir), "--format", "json",
+            ])
+        self.assertEqual(code, EXIT_OK, stderr.getvalue())
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload["schema"], "replaykit/gate@1")
+        self.assertTrue(payload["passed"])
+
+    def test_run_dir_gate_detects_nonzero_agent_exit(self) -> None:
+        result = run_agent(
+            self.cassette,
+            [__import__("sys").executable, "-c", "raise SystemExit(7)"],
+            cwd=self.tmp,
+            run_dir=self.tmp / "exit7",
+            timeout=60,
+        )
+        loaded = load_run_result(result.run_dir)
+        gate = evaluate(loaded, self.cassette, load_assertions(None))
+        self.assertFalse(gate.passed)
+        self.assertTrue(any(c.code == "EXIT_CODE" and not c.ok for c in gate.checks))
+
+    def test_require_offline_is_enforced(self) -> None:
+        result = self._run("offline-required")
+        result.run_json["offline"] = False
+        gate = evaluate(result, self.cassette, load_assertions(None))
+        self.assertFalse(gate.passed)
+        self.assertTrue(
+            any(c.code == "OFFLINE_REQUIRED" and not c.ok for c in gate.checks)
+        )
+
+    def test_require_offline_can_be_disabled_explicitly(self) -> None:
+        result = self._run("offline-disabled")
+        result.run_json["offline"] = False
+        gate = evaluate(result, self.cassette, {"require_offline": False})
+        self.assertTrue(gate.passed)
+        self.assertFalse(any(c.code == "OFFLINE_REQUIRED" for c in gate.checks))
+
+    def test_run_dir_rejects_tampered_jsonl(self) -> None:
+        result = self._run("tampered")
+        result.egress_path.write_text("{broken\n", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            load_run_result(result.run_dir)
 
 
 if __name__ == "__main__":

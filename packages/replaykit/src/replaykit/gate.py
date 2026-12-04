@@ -162,6 +162,7 @@ class GateResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema": "replaykit/gate@1",
             "passed": self.passed,
             "exit_code": self.exit_code,
             "assertions": self.assertions,
@@ -196,6 +197,18 @@ def evaluate(
             f"agent 退出码 {result.exit_code}（允许 {allowed_exits}）",
         )
     )
+
+    if assertions.get("require_offline", True):
+        offline = result.run_json.get("offline") is True
+        checks.append(
+            Check(
+                "OFFLINE_REQUIRED",
+                offline,
+                "运行产物声明为离线回放"
+                if offline
+                else "运行产物未声明 offline=true，不能证明本次回放断网",
+            )
+        )
 
     max_steps = int(assertions.get("max_steps") or 0)
     if max_steps:

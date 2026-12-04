@@ -85,8 +85,57 @@ class RunResult:
         return [str(e.get("name")) for e in self.egress if e.get("event") == "tool.call"]
 
 
+def _reflink_or_copy(source: str, target: str) -> str:
+    """Use a same-filesystem clone when available, then fall back to copy2.
+
+    Linux FICLONE is cheap and keeps writes isolated.  Other filesystems and
+    platforms transparently keep the old behaviour, so a failed reflink can
+    never make replay unusable.
+    """
+    src = Path(source)
+    dst = Path(target)
+    if sys.platform.startswith("linux"):
+        src_fd = None
+        dst_fd = None
+        try:
+            import fcntl
+
+            src_fd = os.open(src, os.O_RDONLY)
+            dst_fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fcntl.ioctl(dst_fd, 0x40049409, src_fd)  # Linux FICLONE
+        except (ImportError, OSError):
+            try:
+                if dst.exists():
+                    dst.unlink()
+            except OSError:
+                pass
+        else:
+            shutil.copystat(src, dst, follow_symlinks=False)
+            return target
+        finally:
+            for descriptor in (dst_fd, src_fd):
+                if descriptor is not None:
+                    try:
+                        os.close(descriptor)
+                    except OSError:
+                        pass
+    shutil.copy2(src, dst)
+    return target
+
+
 def isolate_copy(src: Path, dst: Path) -> Path:
     """把工作区复制到临时目录，让 agent 的写操作不污染真实仓库。"""
+    for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+        dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
+        base = Path(dirpath)
+        for name in (*dirnames, *filenames):
+            path = base / name
+            if path.is_symlink():
+                relative = path.relative_to(src).as_posix()
+                raise OSError(
+                    f"cannot create isolated workspace: symbolic link {relative!r} "
+                    "may resolve outside the copy"
+                )
     dst.mkdir(parents=True, exist_ok=True)
     for item in src.iterdir():
         if item.name in SKIP_DIRS:
@@ -97,11 +146,14 @@ def isolate_copy(src: Path, dst: Path) -> Path:
                 shutil.copytree(
                     item, target, symlinks=True,
                     ignore=shutil.ignore_patterns(*SKIP_DIRS),
+                    copy_function=_reflink_or_copy,
                 )
             else:
-                shutil.copy2(item, target)
-        except (OSError, shutil.Error):
-            continue
+                _reflink_or_copy(str(item), str(target))
+        except (OSError, shutil.Error) as exc:
+            raise OSError(
+                f"cannot create isolated workspace at {target}: {exc}"
+            ) from exc
     return dst
 
 
@@ -240,6 +292,113 @@ def run_agent(
         stdout=stdout_path.read_text(encoding="utf-8", errors="replace"),
         stderr=stderr_path.read_text(encoding="utf-8", errors="replace"),
         run_dir=run_dir,
+        egress_path=egress_path,
+        run_json=run_json,
+    )
+
+
+def load_run_result(run_dir: str | Path) -> RunResult:
+    """Rebuild a :class:`RunResult` from a completed run without rerunning it.
+
+    This is the bridge used by ``replaykit gate --run-dir``.  The saved run is
+    treated as evidence: required files and counts must agree instead of being
+    silently repaired from partial data.
+    """
+    root = Path(run_dir).expanduser().resolve()
+    run_path = root / "run.json"
+    egress_path = root / "egress.jsonl"
+    try:
+        run_json = json.loads(run_path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise FileNotFoundError(f"读不到回放产物: {run_path}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{run_path} 不是合法 JSON: {exc}") from exc
+    if not isinstance(run_json, dict):
+        raise ValueError(f"{run_path} 必须是 JSON 对象")
+    if run_json.get("schema") != RUN_SCHEMA:
+        raise ValueError(
+            f"{run_path} schema={run_json.get('schema')!r}，需要 {RUN_SCHEMA!r}"
+        )
+    if not egress_path.is_file():
+        raise FileNotFoundError(f"读不到回放事件流: {egress_path}")
+
+    def strict_jsonl(path: Path) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{path}:{lineno} 不是合法 JSON: {exc}") from exc
+            if not isinstance(item, dict):
+                raise ValueError(f"{path}:{lineno} 必须是 JSON 对象")
+            rows.append(item)
+        return rows
+
+    egress = strict_jsonl(egress_path)
+    server = run_json.get("server")
+    if not isinstance(server, dict):
+        raise ValueError(f"{run_path}: server 必须是对象")
+    try:
+        served = int(server["served"])
+        matched = int(server["matched"])
+        unmatched_count = int(server["unmatched"])
+        exit_code = int(run_json["exit_code"])
+        duration_ms = float(run_json["duration_ms"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"{run_path}: 缺少有效的运行计数或退出码") from exc
+    if min(served, matched, unmatched_count) < 0 or served != matched + unmatched_count:
+        raise ValueError(f"{run_path}: server 计数不一致")
+    llm_events = [item for item in egress if item.get("event") == "llm.call"]
+    if len(llm_events) != served:
+        raise ValueError(
+            f"{run_path}: server.served={served}，但 egress 中有 {len(llm_events)} 条 llm.call"
+        )
+
+    unmatched_path = root / "unmatched.jsonl"
+    if unmatched_path.is_file():
+        unmatched = strict_jsonl(unmatched_path)
+    else:
+        unmatched = []
+        for item in llm_events:
+            meta = item.get("meta")
+            if isinstance(meta, dict) and meta.get("matched") is False:
+                request = item.get("request") if isinstance(item.get("request"), dict) else {}
+                unmatched.append(
+                    {
+                        "seq": meta.get("seq"),
+                        "path": "",
+                        "provider": item.get("provider"),
+                        "body": request.get("raw") or request,
+                    }
+                )
+    if len(unmatched) != unmatched_count:
+        raise ValueError(
+            f"{run_path}: server.unmatched={unmatched_count}，但可重建 {len(unmatched)} 条未命中请求"
+        )
+
+    blocked = run_json.get("blocked_egress") or []
+    if not isinstance(blocked, list) or not all(isinstance(item, dict) for item in blocked):
+        raise ValueError(f"{run_path}: blocked_egress 必须是对象数组")
+    netlog_path = root / "netlog.jsonl"
+    netlog = strict_jsonl(netlog_path) if netlog_path.is_file() else []
+    stdout_path = root / "stdout.log"
+    stderr_path = root / "stderr.log"
+    stdout = stdout_path.read_text(encoding="utf-8", errors="replace") if stdout_path.is_file() else ""
+    stderr = stderr_path.read_text(encoding="utf-8", errors="replace") if stderr_path.is_file() else ""
+    return RunResult(
+        exit_code=exit_code,
+        duration_ms=duration_ms,
+        egress=egress,
+        netlog=netlog,
+        unmatched=unmatched,
+        served=served,
+        matched=matched,
+        blocked=[dict(item) for item in blocked],
+        stdout=stdout,
+        stderr=stderr,
+        run_dir=root,
         egress_path=egress_path,
         run_json=run_json,
     )

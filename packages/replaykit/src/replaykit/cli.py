@@ -31,7 +31,7 @@ from .diff import diff_runs
 from .fork import describe_fork, fork_file, load_patch
 from .gate import evaluate, load_assertions, render
 from .importers import import_trace
-from .runner import run_agent, write_run_artifacts
+from .runner import load_run_result, run_agent, write_run_artifacts
 from .schema import CASSETTE_SCHEMA, write_jsonl
 from .suite import discover, run_suite
 from .view import cmd_view
@@ -304,10 +304,6 @@ def cmd_diff(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------- #
 def cmd_gate(args: argparse.Namespace) -> int:
     command = _split_command(args.command)
-    if not command:
-        _say("[gate] 需要一个 agent 命令: replaykit gate --cassette c.json -- python agent.py")
-        return EXIT_USAGE
-
     targets: list[Path] = []
     if args.suite:
         targets.extend(discover(args.suite))
@@ -319,6 +315,12 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
     # 多条 cassette（或显式 --suite）→ 套件模式：一次跑完、一次出报告、一个退出码
     if args.suite or len(targets) > 1:
+        if args.run_dir:
+            _say("[gate] --run-dir 只能审计单条 cassette，不能用于 suite")
+            return EXIT_USAGE
+        if not command:
+            _say("[gate] suite 模式需要一个 agent 命令: replaykit gate --suite dir -- python agent.py")
+            return EXIT_USAGE
         suite = run_suite(
             targets,
             command,
@@ -345,26 +347,43 @@ def cmd_gate(args: argparse.Namespace) -> int:
         assertions["baseline"] = args.baseline
     if args.max_steps:
         assertions["max_steps"] = args.max_steps
+    if args.allow_exit_code:
+        assertions["allow_exit_codes"] = [int(item) for item in args.allow_exit_code]
 
-    result = run_agent(
-        cassette,
-        command,
-        cwd=args.cwd,
-        strict=not args.no_strict,
-        timeout=args.timeout,
-        isolate=args.isolate,
-        run_dir=args.out_dir or None,
-    )
-    repro = f"replaykit run --cassette {targets[0]} -- " + " ".join(command)
+    if args.run_dir:
+        if command:
+            _say("[gate] --run-dir 与 agent 命令不能同时给出（不会重跑 agent）")
+            return EXIT_USAGE
+        try:
+            result = load_run_result(args.run_dir)
+        except (OSError, ValueError) as exc:
+            _say(f"[gate] 运行产物有问题:\n{exc}")
+            return EXIT_USAGE
+        repro = f"replaykit gate --cassette {targets[0]} --run-dir {args.run_dir}"
+    else:
+        if not command:
+            _say("[gate] 需要 agent 命令: replaykit gate --cassette c.json -- python agent.py")
+            return EXIT_USAGE
+        result = run_agent(
+            cassette,
+            command,
+            cwd=args.cwd,
+            strict=not args.no_strict,
+            timeout=args.timeout,
+            isolate=args.isolate,
+            run_dir=args.out_dir or None,
+        )
+        repro = f"replaykit run --cassette {targets[0]} -- " + " ".join(command)
     gate_result = evaluate(result, cassette, assertions, repro=repro)
     text = render(gate_result, args.format)
     _say(text)
     _write_text(args.out, text)
-    artifacts = write_run_artifacts(
-        result, Path(args.out_dir or result.run_dir) / "artifacts"
-    )
-    if args.format in {"text", "markdown", "md", "pr"}:
-        _say(f"[gate] artifacts -> {artifacts}")
+    if not args.run_dir:
+        artifacts = write_run_artifacts(
+            result, Path(args.out_dir or result.run_dir) / "artifacts"
+        )
+        if args.format in {"text", "markdown", "md", "pr"}:
+            _say(f"[gate] artifacts -> {artifacts}")
     return gate_result.exit_code
 
 
@@ -610,7 +629,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--egress", default="", help="额外把 egress.jsonl 复制到这里")
     p.add_argument("--json", default="", help="把 run.json 写到指定路径")
     p.add_argument("--cwd", default="", help="agent 的工作目录")
-    p.add_argument("--isolate", action="store_true", help="把工作区复制到临时目录再跑（不污染仓库）")
+    p.add_argument(
+        "--isolate",
+        action="store_true",
+        help="把工作区复制到临时目录再跑（拒绝符号链接，避免写到副本外）",
+    )
     p.add_argument("--timeout", type=float, default=900.0)
     p.add_argument("--no-strict", action="store_true", help="未命中的请求返回 404 而不是 409")
     p.add_argument("--chunk-delay-ms", type=float, default=0.0,
@@ -636,10 +659,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--baseline-dir", default="",
                    help="套件模式：按 cassette 名找 <name>.egress.jsonl 作为基线")
     p.add_argument("--max-steps", type=int, default=0)
+    p.add_argument("--allow-exit-code", action="append", type=int, default=None,
+                   help="允许的 agent 退出码，可重复；覆盖断言文件中的 allow_exit_codes")
     p.add_argument("--format", default="text",
                    choices=["text", "markdown", "md", "pr", "junit", "sarif", "json"])
     p.add_argument("--out", default="", help="报告输出路径")
     p.add_argument("--out-dir", default="", help="运行产物目录")
+    p.add_argument("--run-dir", default="",
+                   help="审计已保存的 run.json/egress.jsonl，不再启动 agent")
     p.add_argument("--cwd", default="")
     p.add_argument("--isolate", action="store_true")
     p.add_argument("--timeout", type=float, default=900.0)

@@ -5,6 +5,7 @@ import json
 import socket
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -12,7 +13,7 @@ from pathlib import Path
 from support import make_cassette, request_body, write_mini_agent
 
 from replaykit.cassette import build_cassette
-from replaykit.runner import run_agent
+from replaykit.runner import isolate_copy, run_agent
 from replaykit.sandbox import GuardConfig, Sandbox
 from replaykit.schema import E_LLM, request_fingerprint
 from replaykit.server import OfflineModelServer, synthesize_chunks
@@ -106,6 +107,28 @@ class ServerTest(unittest.TestCase):
 
 
 class SandboxTest(unittest.TestCase):
+    def test_nested_mode_can_preserve_recording_proxy(self) -> None:
+        sandbox = Sandbox.create(config=GuardConfig(mode="enforce"))
+        with patch.dict(
+            __import__("os").environ,
+            {"HTTP_PROXY": "http://127.0.0.1:4567", "NO_PROXY": "localhost",
+             "REPLAYKIT_KEEP_PROXY": "1"},
+            clear=False,
+        ):
+            env = sandbox.env()
+        self.assertEqual(env["HTTP_PROXY"], "http://127.0.0.1:4567")
+        self.assertEqual(env["NO_PROXY"], "localhost")
+
+    def test_default_mode_still_strips_proxy(self) -> None:
+        sandbox = Sandbox.create(config=GuardConfig(mode="enforce"))
+        with patch.dict(
+            __import__("os").environ,
+            {"HTTP_PROXY": "http://127.0.0.1:4567", "REPLAYKIT_KEEP_PROXY": ""},
+            clear=False,
+        ):
+            env = sandbox.env()
+        self.assertNotIn("HTTP_PROXY", env)
+
     def test_guard_blocks_external_socket(self) -> None:
         sandbox = Sandbox.create(config=GuardConfig(mode="enforce"))
         env = sandbox.env()
@@ -174,6 +197,43 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(len(llm_events), 1)
         self.assertTrue((self.tmp / "run" / "run.json").exists())
         self.assertEqual(result.run_json["offline"], True)
+
+    def test_isolate_copy_fails_closed_when_a_file_cannot_be_copied(self) -> None:
+        source = self.tmp / "source"
+        source.mkdir()
+        (source / "agent.py").write_text("print('ok')\n", encoding="utf-8")
+        with patch(
+            "replaykit.runner._reflink_or_copy",
+            side_effect=PermissionError("copy denied"),
+        ):
+            with self.assertRaisesRegex(OSError, "cannot create isolated workspace.*copy denied"):
+                isolate_copy(source, self.tmp / "isolated")
+
+    def test_isolate_copy_rejects_symlinks(self) -> None:
+        source = self.tmp / "source-links"
+        source.mkdir()
+        target = source / "agent.py"
+        target.write_text("print('ok')\n", encoding="utf-8")
+        link = source / "linked.py"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError):
+            # Windows runners may not grant symlink creation.  Exercise the
+            # same preflight contract without weakening it into a skip.
+            link.write_text("print('ok')\n", encoding="utf-8")
+            original = Path.is_symlink
+
+            def simulated(candidate: Path) -> bool:
+                return candidate.name == "linked.py" or original(candidate)
+
+            with patch.object(Path, "is_symlink", simulated):
+                with self.assertRaisesRegex(
+                    OSError, "symbolic link 'linked.py'.*outside the copy"
+                ):
+                    isolate_copy(source, self.tmp / "isolated-links")
+        else:
+            with self.assertRaisesRegex(OSError, "symbolic link 'linked.py'.*outside the copy"):
+                isolate_copy(source, self.tmp / "isolated-links")
 
     def test_egress_is_blocked_and_recorded(self) -> None:
         agent = write_mini_agent(self.tmp)

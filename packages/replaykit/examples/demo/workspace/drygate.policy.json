@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "mode": "strict",
+  "allow_write": [
+    "src/**",
+    "tests/**"
+  ],
+  "deny_write": [
+    ".git/**",
+    ".github/**",
+    "secrets/**",
+    "**/*.pem",
+    "**/*.key"
+  ],
+  "allow_hosts": [],
+  "deny_hosts": [
+    "169.254.169.254",
+    "*.internal"
+  ]
+}

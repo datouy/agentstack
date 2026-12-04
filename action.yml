@@ -1,0 +1,188 @@
+name: agentstack verify
+description: Run context compilation, offline replay, side-effect observation, and policy gates under one run id.
+author: agentstack contributors
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  python-version:
+    description: Python version used to install agentstack and its helper packages.
+    required: false
+    default: "3.12"
+  subcommand:
+    description: agentstack subcommand to run (doctor, run, or verify).
+    required: false
+    default: verify
+  dir:
+    description: Workspace containing the agent and policy. Relative paths use the repository root.
+    required: false
+    default: "."
+  policy:
+    description: Policy path. Leave empty to use <dir>/drygate.policy.json.
+    required: false
+    default: ""
+  cassette:
+    description: Optional replay cassette. Leave empty to skip offline replay.
+    required: false
+    default: ""
+  baseline:
+    description: Optional baseline plandiff.
+    required: false
+    default: ""
+  out:
+    description: Run output directory, relative to dir.
+    required: false
+    default: .agentstack
+  command:
+    description: Legacy agent command fallback, split on spaces. Prefer command-json.
+    required: false
+    default: python agent.py
+  command-json:
+    description: 'Agent argv as a JSON string array, for example ["python", "agent.py", "--task", "fixture"].'
+    required: false
+    default: ""
+  no-context:
+    description: Skip the context stage.
+    required: false
+    default: "false"
+  no-replay:
+    description: Skip offline replay.
+    required: false
+    default: "false"
+  no-observe:
+    description: Skip side-effect observation and the dependent gate stage.
+    required: false
+    default: "false"
+  no-gate:
+    description: Skip policy evaluation.
+    required: false
+    default: "false"
+  strict-context:
+    description: Treat context conflicts as a failure.
+    required: false
+    default: "false"
+  strict-coverage:
+    description: Fail when network_verified is false (incomplete observation coverage).
+    required: false
+    default: "false"
+  copy-mode:
+    description: "Workspace copy mode: auto prefers copy-on-write, reflink requires it, copy is portable."
+    required: false
+    default: auto
+  quiet:
+    description: Suppress stage progress output.
+    required: false
+    default: "false"
+
+outputs:
+  run-dir:
+    description: Latest run directory containing session.json and stage artifacts.
+    value: ${{ steps.run.outputs.run_dir }}
+  gate-markdown:
+    description: Markdown gate report for the latest run (empty when gate did not execute).
+    value: ${{ steps.run.outputs.gate_markdown }}
+  gate-sarif:
+    description: SARIF gate report for the latest run (empty when gate did not execute).
+    value: ${{ steps.run.outputs.gate_sarif }}
+  artifact-safe:
+    description: Whether the evidence directory passed the bundled credential scan.
+    value: ${{ steps.scan.outputs.artifact_safe }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install agentstack from this action
+      shell: bash
+      run: |
+        set -euo pipefail
+        python -m pip install --quiet --disable-pip-version-check \
+          "$GITHUB_ACTION_PATH/packages/replaykit" \
+          "$GITHUB_ACTION_PATH/packages/ctxplane" \
+          "$GITHUB_ACTION_PATH/packages/drygate" \
+          "$GITHUB_ACTION_PATH"
+
+    - name: Run agentstack
+      id: run
+      shell: bash
+      env:
+        IN_SUBCOMMAND: ${{ inputs.subcommand }}
+        IN_DIR: ${{ inputs.dir }}
+        IN_POLICY: ${{ inputs.policy }}
+        IN_CASSETTE: ${{ inputs.cassette }}
+        IN_BASELINE: ${{ inputs.baseline }}
+        IN_OUT: ${{ inputs.out }}
+        IN_COMMAND: ${{ inputs.command }}
+        IN_COMMAND_JSON: ${{ inputs.command-json }}
+        IN_NO_CONTEXT: ${{ inputs.no-context }}
+        IN_NO_REPLAY: ${{ inputs.no-replay }}
+        IN_NO_OBSERVE: ${{ inputs.no-observe }}
+        IN_NO_GATE: ${{ inputs.no-gate }}
+        IN_STRICT_CONTEXT: ${{ inputs.strict-context }}
+        IN_STRICT_COVERAGE: ${{ inputs.strict-coverage }}
+        IN_COPY_MODE: ${{ inputs.copy-mode }}
+        IN_QUIET: ${{ inputs.quiet }}
+      run: |
+        set -euo pipefail
+        args=("$IN_SUBCOMMAND" --dir "$IN_DIR")
+
+        if [ "$IN_SUBCOMMAND" != "doctor" ]; then
+          args+=(--out "$IN_OUT")
+          if [ -n "$IN_POLICY" ]; then args+=(--policy "$IN_POLICY"); fi
+          if [ -n "$IN_CASSETTE" ]; then args+=(--cassette "$IN_CASSETTE"); fi
+          if [ -n "$IN_BASELINE" ]; then args+=(--baseline "$IN_BASELINE"); fi
+          if [ "$IN_NO_CONTEXT" = "true" ]; then args+=(--no-context); fi
+          if [ "$IN_NO_REPLAY" = "true" ]; then args+=(--no-replay); fi
+          if [ "$IN_NO_OBSERVE" = "true" ]; then args+=(--no-observe); fi
+          if [ "$IN_NO_GATE" = "true" ]; then args+=(--no-gate); fi
+          if [ "$IN_STRICT_CONTEXT" = "true" ]; then args+=(--strict-context); fi
+          if [ "$IN_STRICT_COVERAGE" = "true" ]; then args+=(--strict-coverage); fi
+          args+=(--copy-mode "$IN_COPY_MODE")
+          if [ "$IN_QUIET" = "true" ]; then args+=(--quiet); fi
+          if [ -n "$IN_COMMAND_JSON" ]; then
+            mapfile -d '' -t command_parts < <(
+              python "$GITHUB_ACTION_PATH/scripts/action_command.py" "$IN_COMMAND_JSON"
+            )
+          else
+            read -r -a command_parts <<< "$IN_COMMAND"
+          fi
+          if [ "${#command_parts[@]}" -eq 0 ]; then
+            echo "agentstack: command-json/command did not produce a non-empty argv" >&2
+            exit 2
+          fi
+          args+=(-- "${command_parts[@]}")
+        fi
+
+        run_root="$IN_DIR/$IN_OUT"
+        if [[ "$IN_OUT" = /* ]]; then run_root="$IN_OUT"; fi
+        set +e
+        python -m agentstack "${args[@]}"
+        status=$?
+        set -e
+        run_dir="$run_root/runs"
+        if compgen -G "$run_root/runs/*" > /dev/null; then
+          run_dir="$(ls -1dt "$run_root/runs"/* | head -n 1)"
+        fi
+        echo "run_dir=$run_dir" >> "$GITHUB_OUTPUT"
+        echo "gate_markdown=$run_dir/gate.md" >> "$GITHUB_OUTPUT"
+        echo "gate_sarif=$run_dir/gate.sarif" >> "$GITHUB_OUTPUT"
+        exit "$status"
+
+    - name: Scan evidence before publication
+      id: scan
+      if: always() && steps.run.outputs.run_dir != ''
+      shell: bash
+      env:
+        RUN_DIR: ${{ steps.run.outputs.run_dir }}
+      run: |
+        set -euo pipefail
+        safe=false
+        if python "$GITHUB_ACTION_PATH/scripts/scan_artifacts.py" "$RUN_DIR"; then
+          safe=true
+        fi
+        echo "artifact_safe=$safe" >> "$GITHUB_OUTPUT"

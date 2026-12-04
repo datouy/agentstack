@@ -24,25 +24,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - name: 安装（零第三方依赖）
-        run: python -m pip install -e .
+      - name: 安装（运行时零依赖；仅测试 Action 元数据使用 PyYAML）
+        run: python -m pip install -e . pyyaml
       - name: 单元测试（假工具，不依赖三个包）
         run: python -m unittest discover -s tests -t . -v
       - name: doctor 能找到三个子包
         run: python -m agentstack doctor --dir .
       - name: --version / 帮助
         run: |
-          as --version
-          as --help
+          agentstack --version
+          agentstack --help
 
   packages:
-    name: 三个子包各自的测试
-    runs-on: ubuntu-latest
+    name: 三个子包各自的测试 (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -73,7 +81,7 @@ jobs:
         working-directory: packages/drygate/examples/demo-agent
         run: |
           set +e
-          as run --dir . --no-replay --out .agentstack-ci -- python agent.py
+          agentstack run --dir . --no-replay --out .agentstack-ci -- python agent.py
           code=$?
           set -e
           test "$code" -eq 1        # 预期：门禁不过
@@ -83,17 +91,91 @@ jobs:
         working-directory: packages/replaykit/examples/demo
         run: |
           set -e
-          as run --dir workspace --cassette demo.cassette.json --no-observe \
+          agentstack run --dir workspace --cassette demo.cassette.json --no-observe \
                  --out .agentstack-ci --goal "回放：修 upload 的空文件处理" -- python agent.py
           # --out 的相对路径按 --dir 解析，所以产物在 workspace/ 下面
           python -c "import json,glob; d=json.load(open(sorted(glob.glob('workspace/.agentstack-ci/runs/*/session.json'))[-1], encoding='utf-8')); s=d['stages']['replay']; assert s['unmatched'] == 0 and s['matched'] == 5, s; print('replay ok')"
 
-      - name: 产物归档
+      - name: 方向三 · 单次执行（cassette + plandiff 同一次 agent）
+        working-directory: packages/replaykit/examples/demo
+        run: |
+          set -e
+          agentstack run --dir workspace --cassette demo.cassette.json --no-context \
+                 --out .agentstack-single -- python agent.py
+          python -c "import json,glob; p=sorted(glob.glob('workspace/.agentstack-single/runs/*/session.json'))[-1]; d=json.load(open(p, encoding='utf-8')); assert d['execution']['mode'] == 'single-run'; assert d['execution']['agent_invocations'] == 1; assert d['stages']['replay']['matched'] == 5; assert d['stages']['observe']['files_modified'] == 1; print('single-run ok')"
+          run_dir="$(ls -1dt workspace/.agentstack-single/runs/* | head -n 1)"
+          agentstack policy suggest --from "$run_dir" --out "$RUNNER_TEMP/policy.suggested.json"
+          drygate check "$run_dir/plandiff.json" --policy "$RUNNER_TEMP/policy.suggested.json" --format json > /dev/null
+
+      - name: 上传前扫描凭据
+        id: scan-artifacts
         if: always()
+        run: |
+          python scripts/scan_artifacts.py \
+            packages/drygate/examples/demo-agent/.agentstack-ci \
+            packages/replaykit/examples/demo/workspace/.agentstack-ci \
+            packages/replaykit/examples/demo/workspace/.agentstack-single
+
+      - name: 产物归档
+        if: always() && steps.scan-artifacts.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: agentstack-demo
           path: |
             packages/drygate/examples/demo-agent/.agentstack-ci/
             packages/replaykit/examples/demo/workspace/.agentstack-ci/
+            packages/replaykit/examples/demo/workspace/.agentstack-single/
           if-no-files-found: warn
+
+  release-artifacts:
+    name: 构建并验证发行包
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装构建工具
+        run: python -m pip install --disable-pip-version-check build twine
+      - name: 版本与发行名一致性
+        run: python scripts/verify_release.py
+      - name: 构建四个 wheel 和 sdist
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          for project in packages/replaykit packages/ctxplane packages/drygate .; do
+            python -m build --sdist --wheel --outdir dist "$project"
+          done
+      - name: 检查产物内容和必需资源
+        run: python scripts/verify_release.py --dist dist
+      - name: 检查 PyPI 元数据
+        run: python -m twine check dist/*
+      - name: 在干净环境从 wheel 安装完整能力
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/release-venv"
+          "$RUNNER_TEMP/release-venv/bin/python" -m pip install --no-index \
+            --find-links dist "agentstack-run[all]"
+          "$RUNNER_TEMP/release-venv/bin/agentstack" --version | tee version.txt
+          mkdir -p "$RUNNER_TEMP/release-workspace"
+          "$RUNNER_TEMP/release-venv/bin/agentstack" doctor --dir "$RUNNER_TEMP/release-workspace"
+      - name: 归档发行包
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist/*
+
+  action-smoke:
+    name: 根仓库 Action 冒烟
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          dir: packages/replaykit/examples/demo/workspace
+          cassette: packages/replaykit/examples/demo/demo.cassette.json
+          no-context: "true"
+          out: .agentstack-action-ci
+          command-json: '["python", "agent.py"]'

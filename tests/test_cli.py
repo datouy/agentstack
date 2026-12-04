@@ -8,6 +8,8 @@ from pathlib import Path
 
 import support
 
+from agentstack import __version__
+
 
 class CliTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -100,8 +102,8 @@ class InitAndCaptureTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.workspace / "drygate.policy.json").is_file())
         self.assertTrue((self.workspace / ".drygateignore").is_file())
-        self.assertIn("as capture", result.stdout)
-        self.assertIn("as run", result.stdout)
+        self.assertIn("agentstack capture", result.stdout)
+        self.assertIn("agentstack run", result.stdout)
 
     def test_init_is_idempotent_and_refuses_to_overwrite(self) -> None:
         self._run("init", "--dir", str(self.workspace))
@@ -118,6 +120,26 @@ class InitAndCaptureTests(unittest.TestCase):
         self.assertIn("*.pyc", text)          # 用户原有内容不许丢
         self.assertEqual(text.count(".agentstack/"), 1)
 
+    def test_init_github_actions_writes_copyable_workflow(self) -> None:
+        result = self._run("init", "--dir", str(self.workspace), "--github-actions")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        workflow = self.workspace / ".github" / "workflows" / "agentstack.yml"
+        text = workflow.read_text(encoding="utf-8")
+        self.assertIn(f"uses: datouy/agentstack@v{__version__}", text)
+        self.assertIn("github/codeql-action/upload-sarif@v3", text)
+        self.assertIn("steps.agentstack.outputs['gate-sarif']", text)
+        self.assertIn("gh pr comment", text)
+
+    def test_init_github_actions_refuses_to_overwrite_workflow(self) -> None:
+        workflow = self.workspace / ".github" / "workflows" / "agentstack.yml"
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("name: mine\n", encoding="utf-8")
+        result = self._run("init", "--dir", str(self.workspace), "--github-actions")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("工作流已存在", result.stderr)
+        self.assertFalse((self.workspace / "drygate.policy.json").exists())
+        self.assertEqual(workflow.read_text(encoding="utf-8"), "name: mine\n")
+
     def test_init_then_run_works_end_to_end(self) -> None:
         self._run("init", "--dir", str(self.workspace))
         result = self._run("run", "--dir", str(self.workspace), "--no-replay", "--", "python", "agent.py")
@@ -129,7 +151,7 @@ class InitAndCaptureTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         cassettes = list((self.workspace / ".agentstack" / "cassettes").glob("*.json"))
         self.assertEqual(len(cassettes), 1)
-        self.assertIn("as run", result.stdout)
+        self.assertIn("agentstack run", result.stdout)
 
     def test_capture_requires_a_command(self) -> None:
         result = self._run("capture", "--dir", str(self.workspace))

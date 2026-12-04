@@ -50,8 +50,8 @@ command = argv[0] if argv else ""
 
 if TOOL == "ctxplane" and command == "build":
     out = opt("--out")
-    payload = {"stats": {"entries": 3, "total_tokens_est": 120},
-               "budget": {"max_context_tokens": 100}}
+    payload = {"schema": "ctxplane/manifest/v1",
+               "stats": {"entries": 3, "total_tokens_est": 120}}
     if out:
         write(out, json.dumps(payload))
     print(json.dumps(payload))
@@ -66,21 +66,112 @@ if TOOL == "ctxplane" and command == "lint":
     ]
     print(json.dumps({"schema": "ctxplane/lint/v1", "counts": {"error": 1, "warning": 1},
                       "by_code": {"CONFLICT_DIRECTIVE": 1, "VAGUE_RULE": 1},
+                      "stats": {"max_context_tokens": 48000},
                       "findings": findings}))
     sys.exit(1)
+
+if TOOL == "ctxplane" and command == "gate":
+    import os
+    transcript = opt("--transcript")
+    manifest = opt("--manifest")
+    if not transcript or not Path(transcript).is_file():
+        print("ctxplane: transcript not found", file=sys.stderr)
+        sys.exit(2)
+    if not manifest or not Path(manifest).is_file():
+        print("ctxplane: manifest not found", file=sys.stderr)
+        sys.exit(2)
+    status = os.environ.get("FAKE_CONTEXT_GATE_STATUS", "pass")
+    if os.environ.get("FAKE_CONTEXT_GATE_INCONSISTENT") == "1":
+        status = "fail"
+    payload = {
+        "schema": "ctxplane/gate/v1",
+        "tool": {"name": "ctxplane", "version": "9.9.9"},
+        "status": status,
+        "checks": [
+            {"name": "lint", "status": "pass", "summary": "fake", "details": []},
+            {"name": "trace", "status": status, "summary": "2 agents", "details": []},
+        ],
+        "budget": {}, "transcript_limits": [], "stats": {},
+    }
+    print(json.dumps(payload))
+    inconsistent = os.environ.get("FAKE_CONTEXT_GATE_INCONSISTENT") == "1"
+    sys.exit(0 if inconsistent else (1 if status == "fail" else 0))
 
 if TOOL == "replaykit" and command == "run":
     out = Path(opt("--out") or ".replaykit")
     out.mkdir(parents=True, exist_ok=True)
     import os
     unmatched = int(os.environ.get("FAKE_UNMATCHED") or 0)
-    payload = {"schema": "replaykit/run@1", "exit_code": 0, "duration_ms": 12,
+    exit_code = int(os.environ.get("FAKE_EXIT_CODE") or 0)
+    payload = {"schema": "replaykit/run@1", "exit_code": exit_code, "duration_ms": 12,
                "blocked_egress": [], "server": {"served": 2, "matched": 2 - unmatched,
                                                 "unmatched": unmatched}}
     (out / "run.json").write_text(json.dumps(payload), encoding="utf-8")
-    (out / "egress.jsonl").write_text("", encoding="utf-8")
+    egress = []
+    for index in range(2 - unmatched):
+        egress.append({"event": "llm.call", "provider": "openai",
+                       "meta": {"seq": index + 1, "matched": True}})
+    for index in range(unmatched):
+        egress.append({"event": "llm.call", "provider": "openai",
+                       "request": {"raw": {"model": "fake"}},
+                       "meta": {"seq": 2 - unmatched + index + 1, "matched": False}})
+    raw_egress = os.environ.get("FAKE_EGRESS_JSON")
+    if raw_egress:
+        extra = json.loads(raw_egress)
+        if isinstance(extra, list):
+            egress.extend(item for item in extra if isinstance(item, dict))
+    (out / "egress.jsonl").write_text(
+        "".join(json.dumps(item) + chr(10) for item in egress), encoding="utf-8"
+    )
+    (out / "netlog.jsonl").write_text("", encoding="utf-8")
+    (out / "stdout.log").write_text("", encoding="utf-8")
+    (out / "stderr.log").write_text("", encoding="utf-8")
     print("[run] fake")
-    sys.exit(0)
+    sys.exit(1 if unmatched or exit_code else 0)
+
+if TOOL == "replaykit" and command == "gate":
+    import os
+    run_dir = opt("--run-dir")
+    if not run_dir:
+        print("replaykit: fake gate requires --run-dir", file=sys.stderr)
+        sys.exit(2)
+    run_file = Path(run_dir) / "run.json"
+    if not run_file.is_file():
+        print("replaykit: run.json missing", file=sys.stderr)
+        sys.exit(2)
+    run = json.loads(run_file.read_text(encoding="utf-8"))
+    assertions_path = opt("--assertions")
+    assertions = {"allow_exit_codes": [0], "max_unmatched": 0, "must_call": []}
+    if assertions_path:
+        assertions.update(json.loads(Path(assertions_path).read_text(encoding="utf-8")))
+    allowed = [int(item) for item in assertions.get("allow_exit_codes") or [0]]
+    cli_allowed = []
+    for index, item in enumerate(argv):
+        if item == "--allow-exit-code" and index + 1 < len(argv):
+            cli_allowed.append(int(argv[index + 1]))
+    if cli_allowed:
+        allowed = cli_allowed
+    checks = [{"code": "EXIT_CODE", "ok": run.get("exit_code") in allowed,
+               "severity": "error", "message": "fake exit", "subject": ""}]
+    server = run.get("server") or {}
+    checks.append({"code": "UNMATCHED_REQUESTS",
+                   "ok": int(server.get("unmatched") or 0) <= int(assertions.get("max_unmatched") or 0),
+                   "severity": "error", "message": "fake unmatched", "subject": ""})
+    egress_file = Path(run_dir) / "egress.jsonl"
+    events = [json.loads(line) for line in egress_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    names = {str(item.get("name") or "") for item in events if item.get("event") == "tool.call"}
+    for name in assertions.get("must_call") or []:
+        checks.append({"code": "MUST_CALL", "ok": name in names,
+                       "severity": "error", "message": "fake must call", "subject": name})
+    passed = all(item["ok"] for item in checks if item["severity"] == "error")
+    if os.environ.get("FAKE_REPLAY_GATE_INCONSISTENT") == "1":
+        checks[0]["ok"] = False
+        passed = True
+    output = {"schema": "replaykit/gate@1", "passed": passed,
+              "exit_code": 0 if passed else 1, "assertions": assertions,
+              "checks": checks, "run": run, "diff": None, "repro": ""}
+    print(json.dumps(output))
+    sys.exit(output["exit_code"])
 
 if TOOL == "replaykit" and command == "capture":
     out = opt("--out") or "capture.json"
@@ -104,10 +195,24 @@ if TOOL == "drygate" and command == "init":
     sys.exit(0)
 
 if TOOL == "drygate" and command == "run":
+    import os
+    import subprocess
+
+    # The real single-run path nests replaykit inside drygate.  Execute that
+    # nested command so orchestration tests still observe the same CLI shape.
+    nested_status = 0
+    if "--offline-proxy" in argv and "--" in argv:
+        nested = argv[argv.index("--") + 1:]
+        nested_status = subprocess.run(nested, env=dict(os.environ), check=False).returncode
     out = opt("--json-out")
+    observed_exit = int(os.environ.get("FAKE_OBSERVE_EXIT_CODE") or
+                        (1 if nested_status else 0))
     payload = {
         "schema": "drygate/plandiff@1",
-        "run": {"id": "fake-run", "workdir_mode": opt("--workdir") or "copy", "argv": ["python", "agent.py"]},
+        "run": {"id": "fake-run", "exit_code": observed_exit,
+                "workdir_mode": opt("--workdir") or "copy",
+                "argv": ["python", "agent.py"], "proxy_mode": "offline" if "--offline-proxy" in argv else "policy",
+                "workspace_copy": {"files": 1, "reflinked": 0, "copied": 1, "mode": opt("--copy-mode") or "auto"}},
         "files": {"added": [{"path": "a.txt"}], "modified": [{"path": "b.txt"}], "deleted": []},
         "network": [], "commands": [{"argv": ["git", "push"]}], "tools": [],
         "cost": {"files_changed": 2, "diff_lines": 5, "commands": 1, "network_calls": 1, "tool_calls": 0},
@@ -121,14 +226,41 @@ if TOOL == "drygate" and command == "run":
 
 if TOOL == "drygate" and command == "check":
     import os
+    mode = os.environ.get("FAKE_GATE_MODE", "")
     failed = os.environ.get("FAKE_FAIL") == "1"
     fmt = opt("--format") or "markdown"
     out = opt("--out")
     violations = ([{"code": "W002", "severity": "error", "subject": ".github/x.yml"}] if failed else [])
     if fmt == "json":
+        if mode == "empty-json":
+            sys.exit(2)
+        if mode == "bad-json":
+            print("{not-json")
+            sys.exit(2)
+        if mode == "bad-schema":
+            print(json.dumps({"schema": "wrong", "conclusion": "pass",
+                              "summary": {}, "violations": []}))
+            sys.exit(0)
         print(json.dumps({"schema": "drygate/verdict@1",
                           "conclusion": "fail" if failed else "pass",
                           "summary": {}, "violations": violations}))
+    elif fmt == "sarif":
+        if mode == "missing-sarif":
+            sys.exit(1 if failed else 0)
+        if out:
+            write(out, json.dumps({"version": "2.1.0", "runs": []}))
+        else:
+            print(json.dumps({"version": "2.1.0", "runs": []}))
+    elif fmt == "markdown":
+        if mode == "missing-markdown":
+            sys.exit(1 if failed else 0)
+        text = ("<!-- drygate:check -->" + chr(10) if mode == "commented-markdown" else "") + \
+            "## markdown fake verdict" + chr(10)
+        if out:
+            write(out, text)
+        else:
+            print(text)
+        sys.exit(1 if failed else 0)
     else:
         text = f"# {fmt} fake verdict\\n"
         if out:

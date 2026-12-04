@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Mapping
 from .session import Session
 
 MARKS = {"ok": "ok  ", "pass": "PASS", "fail": "FAIL", "drift": "DRIFT", "skipped": "skip",
-         "conflicts": "CONF"}
+         "conflicts": "CONF", "coverage": "COVER"}
 
 
 def _mark(status: Any) -> str:
@@ -70,8 +70,9 @@ def render_summary(session: Session, *, color: bool = False) -> str:
     executions = (session.execution or {}).get("agent_invocations")
     lines.append(f"  artifacts  {session.directory}")
     if executions is not None:
+        single = (session.execution or {}).get("mode") == "single-run"
         detail = {0: "没有任何阶段真正跑 agent",
-                  1: "1 次执行：只跑了回放或只跑了观测",
+                  1: "1 次执行：同时完成回放与观测" if single else "1 次执行：只跑了回放或只跑了观测",
                   2: "2 次执行：回放一次 + 观测一次"}.get(executions, "")
         suffix = f"  （{detail}）" if detail else ""
         lines.append(f"  agent runs {executions}{suffix}")

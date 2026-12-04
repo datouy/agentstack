@@ -3,7 +3,7 @@
 为什么要三层：这三个包在两种场景下都要能跑 ——
 
 * 在 monorepo 里开发：不装也能跑，``PYTHONPATH`` 指到 ``packages/<pkg>/src`` 就行；
-* 用户装好了：``pip install agent-replaykit ctxplane drygate`` + ``pip install agentstack``，
+* 用户装好了：``pip install agent-replaykit ctxplane drygate`` + ``pip install agentstack-run``，
   这时用 PATH 上的 console script。
 
 两条路都不通就明确报错，并给出三种装法 —— 不做"悄悄少跑一个阶段"这种降级。

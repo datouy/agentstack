@@ -35,8 +35,8 @@ class RoundTripTests(unittest.TestCase):
     def test_write_and_load_roundtrip(self) -> None:
         session = _make_session(self.root)
         session.record("context", status="ok", entries=3)
-        session.artifact("manifest", session.path("context.manifest.json"))
         session.path("context.manifest.json").write_text("{}", encoding="utf-8")
+        session.artifact("manifest", session.path("context.manifest.json"))
         session.finish(status="pass", exit_code=0, violations={"errors": 0})
         session.write()
 
@@ -45,6 +45,29 @@ class RoundTripTests(unittest.TestCase):
         self.assertEqual(loaded.stages["context"]["entries"], 3)
         self.assertEqual(loaded.artifacts["manifest"], "context.manifest.json")
         self.assertEqual(loaded.verdict["status"], "pass")
+        self.assertIn("manifest", loaded.artifact_integrity)
+        self.assertEqual(loaded.verify_artifacts()["status"], "pass")
+
+    def test_artifact_integrity_detects_tampering_and_missing_files(self) -> None:
+        session = _make_session(self.root)
+        artifact = session.path("verdict.json")
+        artifact.write_text('{"schema": "test/verdict@1", "ok": true}', encoding="utf-8")
+        session.artifact("verdict", artifact)
+        self.assertEqual(session.verify_artifacts()["status"], "pass")
+        artifact.write_text('{"schema": "test/verdict@1", "ok": false}', encoding="utf-8")
+        result = session.verify_artifacts()
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["mismatched"][0]["reason"], "size")
+        artifact.unlink()
+        result = session.verify_artifacts()
+        self.assertIn("verdict", result["missing"])
+
+    def test_old_session_without_integrity_is_unverifiable(self) -> None:
+        session = _make_session(self.root)
+        payload = session.to_dict()
+        payload.pop("artifact_integrity")
+        self.assertEqual(Session.from_dict(payload, session.directory).verify_artifacts()["status"],
+                         "unverifiable")
 
     def test_schema_is_written(self) -> None:
         session = _make_session(self.root)
@@ -95,6 +118,24 @@ class ConsistencyTests(unittest.TestCase):
         self.assertTrue(any("没有「能不能复现」" in item for item in single.warnings))
         self.assertFalse(any("两次 agent" in item for item in single.warnings))
 
+    def test_single_run_does_not_report_two_executions(self) -> None:
+        session = _make_session(self.root)
+        session.execution["mode"] = "single-run"
+        session.record("replay", status="ok")
+        session.record("observe", status="ok")
+        session.check_consistency()
+        session.finish(status="pass", exit_code=0)
+        self.assertFalse(any("两次 agent" in item for item in session.warnings))
+        self.assertEqual(session.execution["agent_invocations"], 1)
+
+    def test_single_run_counts_drift_as_one_invocation(self) -> None:
+        session = _make_session(self.root)
+        session.execution["mode"] = "single-run"
+        session.record("replay", status="drift")
+        session.record("observe", status="ok")
+        session.finish(status="drift", exit_code=1)
+        self.assertEqual(session.execution["agent_invocations"], 1)
+
     def test_warnings_are_deduplicated(self) -> None:
         session = _make_session(self.root)
         session.warn("同一句话")
@@ -121,7 +162,8 @@ class RunLookupTests(unittest.TestCase):
         second = _make_session(self.root)
         second.write()
         runs = find_runs(self.root / ".agentstack")
-        self.assertEqual([path.name for path in runs], sorted([first.id, second.id], reverse=True))
+        self.assertEqual(runs[0].name, second.id)
+        self.assertEqual(runs[1].name, first.id)
 
     def test_resolve_by_prefix(self) -> None:
         session = _make_session(self.root)

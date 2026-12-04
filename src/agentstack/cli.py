@@ -1,4 +1,4 @@
-"""``as`` 命令行：run / verify / doctor / diff / list。
+"""``agentstack`` 命令行：run / verify / doctor / diff / list。
 
 退出码与三个子工具一致：**0 通过 / 1 结论不好 / 2 用法或环境错**。
 """
@@ -8,12 +8,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import List, Optional, Sequence
 
 from . import __version__
-from .render import render_summary
+from .policy_suggest import SuggestionError, suggest as suggest_policy, write_suggestions
+from .render import render_markdown, render_summary
 from .runner import RunOptions, StageError, run_all
 from .session import Session, find_runs, resolve_run
 from .tools import (
@@ -26,7 +28,7 @@ from .tools import (
     stream_tool,
 )
 
-PROG = "as"
+PROG = "agentstack"
 
 
 def _setup_console() -> None:
@@ -66,11 +68,74 @@ def _ensure_gitignore(workspace: Path) -> bool:
     return True
 
 
+def _github_actions_workflow() -> str:
+    """Return a copyable workflow wired to this action's evidence outputs."""
+    version = f"v{__version__}"
+    return f"""name: agentstack
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify agent behavior and side effects
+        id: agentstack
+        uses: datouy/agentstack@{version}
+        with:
+          dir: .
+          policy: drygate.policy.json
+          # Add a cassette here after `agentstack capture`; without one this
+          # performs a live observation run and needs provider credentials.
+          command-json: '["python", "agent.py"]'
+
+      - name: Upload SARIF
+        if: always() && steps.agentstack.outputs['artifact-safe'] == 'true'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{{{ steps.agentstack.outputs['gate-sarif'] }}}}
+
+      - name: Upload evidence
+        if: always() && steps.agentstack.outputs['artifact-safe'] == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentstack-evidence
+          path: ${{{{ steps.agentstack.outputs['run-dir'] }}}}
+          if-no-files-found: warn
+
+      - name: Comment gate summary
+        if: always() && github.event_name == 'pull_request' && steps.agentstack.outputs['artifact-safe'] == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{{{ github.token }}}}
+        run: |
+          report="${{{{ steps.agentstack.outputs['gate-markdown'] }}}}"
+          if [ -f "$report" ]; then
+            gh pr comment "${{{{ github.event.pull_request.number }}}}" \
+              --body-file "$report" --edit-last --create-if-none
+          fi
+"""
+
+
 def cmd_init(args: argparse.Namespace) -> int:
-    """生成策略模板 —— 让陌生人第一次 `as run` 不会卡在"策略文件不存在"。"""
+    """生成策略模板，让第一次 ``agentstack run`` 不会卡在策略文件不存在。"""
     workspace = Path(args.dir).expanduser().resolve()
     if not workspace.is_dir():
         _err(f"agentstack: 工作区不存在: {workspace}")
+        return 2
+    workflow_path = workspace / ".github" / "workflows" / "agentstack.yml"
+    if args.github_actions and workflow_path.exists():
+        _err(f"agentstack: 工作流已存在，不覆盖: {workflow_path}")
         return 2
     drygate = locate_one("drygate")
     proc = run_tool(drygate, ["init", "--dir", str(workspace)], cwd=workspace)
@@ -89,14 +154,26 @@ def cmd_init(args: argparse.Namespace) -> int:
         return proc.returncode or 2
     if _ensure_gitignore(workspace):
         print("updated .gitignore  (+ .agentstack/)")
+    if args.github_actions:
+        try:
+            workflow_path.parent.mkdir(parents=True, exist_ok=True)
+            workflow_path.write_text(
+                _github_actions_workflow(), encoding="utf-8", newline="\n"
+            )
+        except OSError as exc:
+            _err(f"agentstack: 无法写入 GitHub Actions 工作流: {exc}")
+            return 2
+        print(f"created {workflow_path}")
     runs = workspace / ".agentstack" / "runs"
     print()
     print("下一步（推荐按顺序）：")
-    print('  1) 先录一次现场：  as capture --goal "为什么要录" -- python <你的 agent 命令>')
-    print("  2) 跑完整流水线：  as run --cassette <上一步的 cassette> -- python <你的 agent 命令>")
-    print("  3) 只做一次体检：  as run --no-replay -- python <你的 agent 命令>")
+    print('  1) 先录一次现场：  agentstack capture --goal "为什么要录" -- python <你的 agent 命令>')
+    print("  2) 跑完整流水线：  agentstack run --cassette <上一步的 cassette> -- python <你的 agent 命令>")
+    print("  3) 只做一次体检：  agentstack run --no-replay -- python <你的 agent 命令>")
     print()
     print(f"策略在 {workspace / 'drygate.policy.json'}（按需改 allow_write / deny_hosts）")
+    if args.github_actions:
+        print(f"CI 工作流在 {workflow_path}（按实际 agent 命令调整 command）")
     print(f"产物会落在 {runs}")
     return 0
 
@@ -110,7 +187,7 @@ def cmd_capture(args: argparse.Namespace) -> int:
         return 2
     command = _split_command(getattr(args, "command", []) or [])
     if not command:
-        _err("agentstack: 缺少要录的命令，例如：as capture -- python agent.py")
+        _err("agentstack: 缺少要录的命令，例如：agentstack capture -- python agent.py")
         return 2
     tool = locate_one("replaykit")
     if args.out:
@@ -130,12 +207,110 @@ def cmd_capture(args: argparse.Namespace) -> int:
     if out.is_file():
         print()
         print(f"cassette -> {out}")
-        print(f"接下来：as run --dir {workspace} --cassette {out} -- {' '.join(command)}")
+        print(f"接下来：agentstack run --dir {workspace} --cassette {out} -- {' '.join(command)}")
     elif code != 0:
         print()
         print("提示：capture 录的是 HTTP 请求（LLM 调用）。agent 不联网就没有可录的现场；")
-        print("      这种情况直接用 `as run --no-replay -- <命令>`（只做观测 + 门禁）。")
+        print("      这种情况直接用 `agentstack run --no-replay -- <命令>`（只做观测 + 门禁）。")
     return code
+
+
+# -------------------------------------------------------------------- baseline
+def cmd_baseline(args: argparse.Namespace) -> int:
+    """Observe one agent run and emit a reviewable least-privilege proposal."""
+    workspace = Path(args.dir).expanduser().resolve()
+    command = _split_command(getattr(args, "command", []) or [])
+    if not command:
+        _err("agentstack: baseline 缺少 agent 命令，例如：agentstack baseline -- python agent.py")
+        return 2
+    out_root = Path(args.out).expanduser()
+    if not out_root.is_absolute():
+        out_root = workspace / out_root
+
+    with tempfile.TemporaryDirectory(prefix="agentstack-baseline-policy-") as temporary:
+        observation_policy = Path(temporary) / "drygate.policy.json"
+        observation_policy.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "mode": "strict",
+                    # drygate observes file effects rather than enforcing writes.
+                    # Keep the temporary policy permissive so every change is
+                    # visible; the generated suggestion remains deny-by-default.
+                    "allow_write": ["**"],
+                    "deny_write": [],
+                    "allow_hosts": list(args.allow_host or []),
+                    "deny_hosts": ["*.internal", "169.254.169.254"],
+                    "on_violation": "warn",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        options = RunOptions(
+            workspace=workspace,
+            command=command,
+            goal=args.goal or "policy baseline",
+            policy=observation_policy,
+            cassette=None,
+            out_root=out_root,
+            keep_workdir=bool(args.keep_workdir),
+            copy_mode=str(args.copy_mode),
+            strict_context=bool(args.strict_context),
+            context_cache=not bool(args.no_context_cache),
+            do_context=bool(args.with_context),
+            do_replay=False,
+            do_observe=True,
+            do_gate=False,
+        )
+        tools = locate_all()
+        session = run_all(
+            options,
+            tools,
+            progress=None if args.quiet else (lambda message: print(message, flush=True)),
+        )
+        if not session.path("plandiff.json").is_file():
+            _err("agentstack: baseline 没有生成 plandiff.json，无法建议策略")
+            return 2
+
+        try:
+            policy, evidence, _plandiff, _session = suggest_policy(session.directory)
+            suggested_policy, suggested_evidence = write_suggestions(
+                policy,
+                evidence,
+                output=session.path("policy.suggested.json"),
+                evidence_output=session.path("policy.suggested.evidence.json"),
+            )
+        except (OSError, SuggestionError) as exc:
+            _err(f"agentstack: baseline 已完成，但无法生成策略建议: {exc}")
+            return 2
+
+        session.artifact("suggested_policy", suggested_policy)
+        session.artifact("policy_evidence", suggested_evidence)
+        session.warn(
+            "baseline 使用临时观测策略；非显式 --allow-host 的网络目标被拒绝并记录，"
+            "建议策略仍需人工审阅后才能替换正式 drygate.policy.json。"
+        )
+        session.write()
+        session.path("summary.md").write_text(
+            render_markdown(session), encoding="utf-8", newline="\n"
+        )
+
+    if args.json:
+        print(json.dumps({
+            "session": session.to_dict(),
+            "suggested_policy": str(suggested_policy),
+            "policy_evidence": str(suggested_evidence),
+        }, ensure_ascii=False, indent=2))
+    else:
+        print()
+        print(render_summary(session))
+        print(f"\n  suggested policy  {suggested_policy}")
+        print(f"  policy evidence   {suggested_evidence}")
+        print("  review both files before replacing drygate.policy.json")
+    return int((session.verdict or {}).get("exit_code", 0))
 
 
 # ------------------------------------------------------------------------ run
@@ -160,6 +335,24 @@ def build_options(args: argparse.Namespace) -> RunOptions:
     # 传相对路径进去必然找不到。
     cassette = Path(args.cassette).expanduser().resolve() if args.cassette else None
     baseline = Path(args.baseline).expanduser().resolve() if args.baseline else None
+    assertions: Optional[Path] = None
+    if args.assertions:
+        assertions = Path(args.assertions).expanduser()
+        if not assertions.is_absolute():
+            assertions = workspace / assertions
+        assertions = assertions.resolve()
+    else:
+        automatic = workspace / "replaykit.assertions.json"
+        if automatic.is_file():
+            assertions = automatic.resolve()
+    context_transcript: Optional[Path] = None
+    if args.context_transcript:
+        context_transcript = Path(args.context_transcript).expanduser()
+        if not context_transcript.is_absolute():
+            context_transcript = workspace / context_transcript
+        context_transcript = context_transcript.resolve()
+    requested_exit_codes = getattr(args, "allow_exit_code", None)
+    allow_exit_codes = list(dict.fromkeys([0, *(requested_exit_codes or [])]))
     command = _split_command(getattr(args, "command", []) or [])
     do_observe = not args.no_observe
     return RunOptions(
@@ -168,14 +361,21 @@ def build_options(args: argparse.Namespace) -> RunOptions:
         goal=args.goal or "",
         policy=policy,
         cassette=cassette,
+        assertions=assertions,
+        context_transcript=context_transcript,
         out_root=out_root,
         baseline=baseline,
         keep_workdir=bool(args.keep_workdir),
+        copy_mode=str(args.copy_mode),
         strict_context=bool(args.strict_context),
+        strict_coverage=bool(args.strict_coverage),
+        context_cache=not bool(args.no_context_cache),
         do_context=not args.no_context,
         do_replay=not args.no_replay and cassette is not None,
         do_observe=do_observe,
         do_gate=do_observe and not args.no_gate,
+        allow_exit_codes=allow_exit_codes,
+        allow_exit_codes_explicit=bool(requested_exit_codes),
     )
 
 
@@ -309,18 +509,108 @@ def cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
+# ------------------------------------------------------------ artifact seal
+def cmd_verify_artifacts(args: argparse.Namespace) -> int:
+    workspace = Path(args.dir).expanduser().resolve()
+    out_root = Path(args.out).expanduser()
+    if not out_root.is_absolute():
+        out_root = workspace / out_root
+    session = Session.load(resolve_run(args.run, out_root))
+    result = session.verify_artifacts()
+    if args.json:
+        print(json.dumps({"run": session.id, "directory": str(session.directory), **result},
+                         ensure_ascii=False, indent=2))
+    else:
+        print(f"run {session.id}")
+        print(f"status {result['status']}  checked={result['checked']}")
+        for key in result["missing"]:
+            print(f"missing      {key}")
+        for item in result["mismatched"]:
+            print(f"mismatched   {item['key']}  {item['reason']}")
+        for key in result["unrecorded"]:
+            print(f"unrecorded   {key}")
+        if result.get("reason"):
+            print(f"reason       {result['reason']}")
+    status = result["status"]
+    return 0 if status == "pass" else (1 if status in {"fail", "partial"} else 2)
+
+
+# ---------------------------------------------------------------------- policy
+def cmd_policy_suggest(args: argparse.Namespace) -> int:
+    """Generate a conservative policy and a separate evidence document."""
+    try:
+        policy, evidence, plandiff, session = suggest_policy(Path(args.source))
+    except SuggestionError as exc:
+        _err(f"agentstack: {exc}")
+        return 2
+    output = Path(args.out).expanduser()
+    evidence_output = (
+        Path(args.evidence_out).expanduser()
+        if args.evidence_out
+        else output.with_suffix(".evidence.json")
+    )
+    try:
+        policy_path, evidence_path = write_suggestions(
+            policy,
+            evidence,
+            output=output,
+            evidence_output=evidence_output,
+        )
+    except (OSError, SuggestionError) as exc:
+        _err(f"agentstack: {exc}")
+        return 2
+    warnings = evidence.get("warnings") or []
+    if args.json:
+        print(json.dumps({
+            "policy": str(policy_path),
+            "evidence": str(evidence_path),
+            "plandiff": str(plandiff),
+            "session": str(session) if session else None,
+            "warnings": warnings,
+        }, ensure_ascii=False, indent=2))
+    else:
+        print(f"policy suggested: {policy_path}")
+        print(f"evidence: {evidence_path}")
+        for warning in warnings:
+            print(f"warning: {warning}")
+        print("review both files; this command never overwrites drygate.policy.json")
+    return 0
+
+
 # ---------------------------------------------------------------------- parser
 def _add_run_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--dir", "-C", default=".", help="被测工作区（默认当前目录）")
     parser.add_argument("--policy", default=None, help="策略文件（默认 <dir>/drygate.policy.json）")
     parser.add_argument("--cassette", default=None, help="cassette 路径；给了才做回放阶段")
+    parser.add_argument(
+        "--assertions", default=None,
+        help="replaykit 断言文件；省略时自动使用 <dir>/replaykit.assertions.json",
+    )
+    parser.add_argument(
+        "--allow-exit-code", action="append", type=int, default=None,
+        help="允许的 agent 退出码，可重复；0 始终允许",
+    )
+    parser.add_argument(
+        "--context-transcript", default=None,
+        help="可选的 agent transcript；交给 ctx gate 做运行时 token/子 agent 审计",
+    )
     parser.add_argument("--baseline", default=None, help="基线 plandiff（透传给 drygate check）")
     parser.add_argument("--goal", default="", help="这次任务的意图（写进 session）")
     parser.add_argument("--out", default=".agentstack",
                         help="run 目录（默认 <dir>/.agentstack；相对路径按 --dir 解析）")
     parser.add_argument("--keep-workdir", action="store_true", help="保留 drygate 的临时工作区")
+    parser.add_argument(
+        "--copy-mode",
+        choices=("auto", "reflink", "copy"),
+        default="auto",
+        help="工作区复制策略：auto=优先 reflink 后回退；reflink=要求支持；copy=兼容路径",
+    )
     parser.add_argument("--strict-context", action="store_true",
                         help="把上下文规则冲突也算失败（退出码 2）")
+    parser.add_argument("--strict-coverage", action="store_true",
+                        help="network_verified=false 时直接判失败（退出码 1）")
+    parser.add_argument("--no-context-cache", action="store_true",
+                        help="强制重扫 context 输入，不读取跨 run 的增量缓存")
     parser.add_argument("--no-context", action="store_true", help="跳过 ctxplane 阶段")
     parser.add_argument("--no-replay", action="store_true", help="跳过 replaykit 阶段")
     parser.add_argument("--no-observe", action="store_true", help="跳过 drygate 观测（连带跳过 gate）")
@@ -334,7 +624,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROG,
         description="agentstack — 一次 agent 任务，三份证据（上下文 / 回放 / 副作用）。",
-        epilog="例：as run --cassette cassettes/fail.json --goal '修 flaky 测试' -- python agent.py",
+        epilog="例：agentstack run --cassette cassettes/fail.json --goal '修 flaky 测试' -- python agent.py",
     )
     parser.add_argument("--version", action="version", version=f"agentstack {__version__}")
     parser.add_argument("--debug", action="store_true", help="出错时打印完整 traceback")
@@ -350,6 +640,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     init_parser = sub.add_parser("init", help="生成策略模板（drygate.policy.json）与 .drygateignore")
     init_parser.add_argument("--dir", "-C", default=".", help="工作区（默认当前目录）")
+    init_parser.add_argument("--github-actions", action="store_true",
+                             help="同时生成 SARIF、artifact 和 PR 评论工作流")
     init_parser.set_defaults(func=cmd_init)
 
     capture_parser = sub.add_parser("capture", help="录一次真实运行，产出 cassette（语言无关）")
@@ -360,6 +652,34 @@ def build_parser() -> argparse.ArgumentParser:
     capture_parser.add_argument("--no-verify", action="store_true", help="录完不立刻做离线验证")
     capture_parser.add_argument("command", nargs=argparse.REMAINDER, help="-- <要录的命令>")
     capture_parser.set_defaults(func=cmd_capture)
+
+    baseline_parser = sub.add_parser(
+        "baseline",
+        help="观测一次 agent，生成保守策略建议与证据（不覆盖正式策略）",
+    )
+    baseline_parser.add_argument("--dir", "-C", default=".", help="被测工作区（默认当前目录）")
+    baseline_parser.add_argument("--out", default=".agentstack",
+                                 help="run 目录（默认 <dir>/.agentstack）")
+    baseline_parser.add_argument("--goal", default="policy baseline", help="基线用途说明")
+    baseline_parser.add_argument("--allow-host", action="append", default=[],
+                                 help="baseline 期间允许网络观测的 host；可重复")
+    baseline_parser.add_argument("--with-context", action="store_true",
+                                 help="同时运行 context 编译（默认只观测 agent）")
+    baseline_parser.add_argument("--strict-context", action="store_true",
+                                 help="配合 --with-context，把规则冲突也算失败")
+    baseline_parser.add_argument("--no-context-cache", action="store_true",
+                                 help="配合 --with-context，强制重扫上下文")
+    baseline_parser.add_argument("--keep-workdir", action="store_true",
+                                 help="保留 drygate 临时工作区")
+    baseline_parser.add_argument(
+        "--copy-mode", choices=("auto", "reflink", "copy"), default="auto",
+        help="工作区复制策略",
+    )
+    baseline_parser.add_argument("--json", action="store_true")
+    baseline_parser.add_argument("--quiet", action="store_true")
+    baseline_parser.add_argument("command", nargs=argparse.REMAINDER,
+                                 help="-- <agent 命令>")
+    baseline_parser.set_defaults(func=cmd_baseline)
 
     doctor_parser = sub.add_parser("doctor", help="检查三个工具是否就位")
     doctor_parser.add_argument("--dir", "-C", default=".", help="工作区（默认当前目录）")
@@ -377,6 +697,32 @@ def build_parser() -> argparse.ArgumentParser:
     list_parser.add_argument("--out", default=".agentstack", help="run 目录")
     list_parser.add_argument("--limit", type=int, default=20)
     list_parser.set_defaults(func=cmd_list)
+
+    verify_artifacts_parser = sub.add_parser(
+        "verify-artifacts", help="校验 run 目录里的产物是否与会话封条一致"
+    )
+    verify_artifacts_parser.add_argument("run", help="run id / 目录 / 前缀")
+    verify_artifacts_parser.add_argument("--dir", "-C", default=".", help="工作区")
+    verify_artifacts_parser.add_argument("--out", default=".agentstack", help="run 根目录")
+    verify_artifacts_parser.add_argument("--json", action="store_true")
+    verify_artifacts_parser.set_defaults(func=cmd_verify_artifacts)
+
+    policy_parser = sub.add_parser("policy", help="策略辅助命令")
+    policy_sub = policy_parser.add_subparsers(
+        dest="policy_command", metavar="command", required=True
+    )
+    suggest_parser = policy_sub.add_parser(
+        "suggest",
+        help="从一次 run/plandiff 生成保守的最小权限策略和证据文件",
+    )
+    suggest_parser.add_argument("--from", dest="source", required=True,
+                                help="run 目录，或 plandiff.json 文件")
+    suggest_parser.add_argument("--out", default="drygate.policy.suggested.json",
+                                help="建议策略输出，默认 drygate.policy.suggested.json")
+    suggest_parser.add_argument("--evidence-out", default=None,
+                                help="证据输出，默认与策略同名的 .evidence.json")
+    suggest_parser.add_argument("--json", action="store_true")
+    suggest_parser.set_defaults(func=cmd_policy_suggest)
 
     return parser
 

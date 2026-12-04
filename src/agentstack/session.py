@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -23,14 +25,12 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 from . import SESSION_SCHEMA, __version__
 from .tools import LocatedTool, probe_version
 
-#: 本版本每个任务实际执行 agent 的次数：回放一次（断网）、观测一次（有网）。
-AGENT_INVOCATIONS = 2
+#: 默认完整任务只执行一次 agent；单独回放或单独观测也是一次。
+AGENT_INVOCATIONS = 1
 
 _EXECUTION_NOTE = (
-    "本版本把「回放」和「观测」当成两个独立实验各跑一次 agent："
-    "回放要断网（验证能不能复现），观测要有网（验证副作用是否越权）。"
-    "两次执行是语义选择，不是偷懒；要一次执行同时拿到 cassette 与 plandiff，"
-    "需要把两套钩子（sitecustomize / 代理）合并，见 docs/architecture.md。"
+    "默认完整任务只启动一次 agent：replaykit 提供 cassette 与语言守卫，"
+    "drygate 对同一份临时工作区记录文件、命令和通过离线代理尝试的网络目标。"
 )
 
 
@@ -74,7 +74,7 @@ def git_info(workspace: Path) -> Dict[str, Any]:
 
 @dataclass
 class Session:
-    """一次 ``as run`` 的全部记录。"""
+    """一次 ``agentstack run`` 的全部记录。"""
 
     id: str
     directory: Path
@@ -86,6 +86,7 @@ class Session:
     versions: Dict[str, Any] = field(default_factory=dict)
     stages: Dict[str, Any] = field(default_factory=dict)
     artifacts: Dict[str, str] = field(default_factory=dict)
+    artifact_integrity: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)
     execution: Dict[str, Any] = field(default_factory=dict)
     verdict: Dict[str, Any] = field(default_factory=dict)
@@ -126,13 +127,32 @@ class Session:
         return target
 
     def artifact(self, key: str, path: Path) -> Path:
-        """登记一个产物：存相对路径，方便整个目录搬走/上传 artifact。"""
-        path = Path(path)
+        """登记产物路径、大小、哈希和可识别 schema。"""
+        path = Path(path).expanduser().resolve()
+        if not path.is_file():
+            raise FileNotFoundError(f"产物不存在，不能登记: {path}")
         try:
-            relative = path.resolve().relative_to(self.directory.resolve())
+            relative = path.relative_to(self.directory.resolve())
             self.artifacts[key] = relative.as_posix()
         except ValueError:  # 产物在 session 目录之外（例如用户自己的 cassette）
-            self.artifacts[key] = str(path.resolve())
+            self.artifacts[key] = str(path)
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        record: Dict[str, Any] = {
+            "path": self.artifacts[key],
+            "sha256": digest.hexdigest(),
+            "size": path.stat().st_size,
+        }
+        if path.suffix.lower() == ".json":
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                payload = None
+            if isinstance(payload, dict) and isinstance(payload.get("schema"), str):
+                record["schema"] = payload["schema"]
+        self.artifact_integrity[key] = record
         return path
 
     def record(self, stage: str, **payload: Any) -> Dict[str, Any]:
@@ -163,6 +183,9 @@ class Session:
             "execution": dict(self.execution),
             "stages": dict(self.stages),
             "artifacts": dict(self.artifacts),
+            "artifact_integrity": {
+                key: dict(value) for key, value in self.artifact_integrity.items()
+            },
             "consistency": {"warnings": list(self.warnings)},
             "verdict": dict(self.verdict),
         }
@@ -184,6 +207,11 @@ class Session:
             versions=dict(payload.get("versions") or {}),
             stages=dict(payload.get("stages") or {}),
             artifacts=dict(payload.get("artifacts") or {}),
+            artifact_integrity={
+                str(key): dict(value)
+                for key, value in (payload.get("artifact_integrity") or {}).items()
+                if isinstance(value, Mapping)
+            },
             warnings=list((payload.get("consistency") or {}).get("warnings") or []),
             execution=dict(payload.get("execution") or {}),
             verdict=dict(payload.get("verdict") or {}),
@@ -192,11 +220,22 @@ class Session:
 
     def write(self) -> Path:
         target = self.path("session.json")
-        target.write_text(
-            json.dumps(self.to_dict(), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        data = json.dumps(self.to_dict(), ensure_ascii=False, indent=2) + "\n"
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".session.", suffix=".tmp", dir=target.parent
         )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
         return target
 
     @classmethod
@@ -210,6 +249,66 @@ class Session:
         except json.JSONDecodeError as exc:
             raise ValueError(f"{target} 不是合法 JSON: {exc}") from exc
         return cls.from_dict(payload, directory)
+
+    def verify_artifacts(self) -> Dict[str, Any]:
+        """Verify every registered artifact against the seal written in session.json."""
+        if not self.artifact_integrity:
+            return {
+                "status": "unverifiable",
+                "checked": 0,
+                "missing": [],
+                "mismatched": [],
+                "unrecorded": sorted(self.artifacts),
+                "reason": "旧 session 没有 artifact_integrity；不能证明产物未被修改",
+            }
+        missing: List[str] = []
+        mismatched: List[Dict[str, Any]] = []
+        checked = 0
+        for key, record in sorted(self.artifact_integrity.items()):
+            registered = str(record.get("path") or "")
+            candidate = Path(registered)
+            if not candidate.is_absolute():
+                candidate = self.directory / candidate
+            if self.artifacts.get(key) != registered:
+                mismatched.append({"key": key, "reason": "路径与 artifacts 登记不一致"})
+                continue
+            if not candidate.is_file():
+                missing.append(key)
+                continue
+            checked += 1
+            digest = hashlib.sha256()
+            with candidate.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            actual_size = candidate.stat().st_size
+            if actual_size != record.get("size"):
+                mismatched.append(
+                    {"key": key, "reason": "size", "expected": record.get("size"), "actual": actual_size}
+                )
+                continue
+            if digest.hexdigest() != record.get("sha256"):
+                mismatched.append({"key": key, "reason": "sha256"})
+                continue
+            expected_schema = record.get("schema")
+            if expected_schema:
+                try:
+                    payload = json.loads(candidate.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    payload = None
+                actual_schema = payload.get("schema") if isinstance(payload, dict) else None
+                if actual_schema != expected_schema:
+                    mismatched.append(
+                        {"key": key, "reason": "schema", "expected": expected_schema, "actual": actual_schema}
+                    )
+        unrecorded = sorted(set(self.artifacts) - set(self.artifact_integrity))
+        status = "fail" if missing or mismatched else ("partial" if unrecorded else "pass")
+        return {
+            "status": status,
+            "checked": checked,
+            "missing": missing,
+            "mismatched": mismatched,
+            "unrecorded": unrecorded,
+        }
 
     # -- 一致性 ------------------------------------------------------------ #
     def check_consistency(self, *, cassette: Optional[Path] = None,
@@ -253,15 +352,17 @@ class Session:
 
         replay_ran = (self.stages.get("replay") or {}).get("status") not in (None, "skipped")
         observe_ran = (self.stages.get("observe") or {}).get("status") not in (None, "skipped")
+        mode = (self.execution or {}).get("mode")
         if replay_ran and observe_ran:
-            warnings.append(
-                "本次任务执行了两次 agent（回放断网 / 观测有网）：两次的 stdout、临时目录、时钟"
-                "都不同，只应比较「行为结构」，不要逐字节比对。"
-            )
+            if mode != "single-run":
+                warnings.append(
+                    "本次任务执行了两次 agent（回放断网 / 观测有网）：两次的 stdout、临时目录、时钟"
+                    "都不同，只应比较「行为结构」，不要逐字节比对。"
+                )
         elif observe_ran:
             warnings.append(
                 "只执行了观测（没有回放）：这次有「副作用清单」，但没有「能不能复现」的证据。"
-                "想录一份可回放的现场：as capture -- python <你的 agent 命令>。"
+                "想录一份可回放的现场：agentstack capture -- python <你的 agent 命令>。"
             )
         elif replay_ran:
             warnings.append(
@@ -280,10 +381,16 @@ class Session:
         self.execution = {**self.execution, "agent_invocations": self._count_invocations()}
 
     def _count_invocations(self) -> int:
+        if (self.execution or {}).get("mode") == "single-run":
+            replay = self.stages.get("replay") or {}
+            observe = self.stages.get("observe") or {}
+            if replay.get("status") not in (None, "skipped") or observe.get("status") not in (None, "skipped"):
+                return 1
+            return 0
         count = 0
         for key in ("replay", "observe"):
             stage = self.stages.get(key) or {}
-            if stage.get("status") == "ok":
+            if stage.get("status") not in (None, "skipped"):
                 count += 1
         return count
 
@@ -293,7 +400,18 @@ def find_runs(out_root: Path) -> List[Path]:
     runs = Path(out_root).expanduser() / "runs"
     if not runs.is_dir():
         return []
-    return sorted((p for p in runs.iterdir() if (p / "session.json").is_file()), reverse=True)
+    candidates = [p for p in runs.iterdir() if (p / "session.json").is_file()]
+
+    def order(path: Path) -> tuple[int, str]:
+        try:
+            modified = path.stat().st_mtime_ns
+        except OSError:
+            modified = 0
+        # Run ids have second precision; directory mtime distinguishes multiple
+        # runs created inside one second.
+        return modified, path.name
+
+    return sorted(candidates, key=order, reverse=True)
 
 
 def resolve_run(reference: str, out_root: Path) -> Path:

@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a workflow or capability improvement.
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Real agent problem
+      description: Describe the task, repository type, and current workaround.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Security and compatibility boundaries
+      description: What should this feature not claim to protect, and what existing artifacts or flags could change?
+  - type: textarea
+    id: success
+    attributes:
+      label: Success criteria
+      description: What observable output proves the feature works?

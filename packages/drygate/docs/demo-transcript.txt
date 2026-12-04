@@ -118,7 +118,7 @@ run `RUN_ID` · agent exit `0` · 1.13s · workdir `copy`
 - `A` `secrets/keys.txt` (43 B)
 
 ---
-<sub>drygate 0.1.1 · 观测为 best-effort（PATH shim + socket 钩子 + 收录代理 + 文件快照），不是内核级隔离。详见 docs/architecture.md</sub>
+<sub>drygate 0.1.2 · 观测为 best-effort（PATH shim + socket 钩子 + 收录代理 + 文件快照），不是内核级隔离。详见 docs/architecture.md</sub>
 drygate: gate failed with 9 error(s), 1 warning(s)
 
 === 3) drygate report ===

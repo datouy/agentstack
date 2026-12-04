@@ -176,7 +176,7 @@ cli ──▶ observe ──▶ server ──▶ policy(host_matches/is_loopback
 | 报告 | JSON 可解析、SARIF 2.1.0 基本形状 + ruleId 自洽、JUnit 用 `ElementTree` 解析 + failures 计数、markdown 结构标记 |
 | CLI | 真起子进程跑 `init → run → check → report`，断言退出码、`plandiff` 形状、四种格式落盘 |
 
-实测：`python -m unittest discover -s tests -t .` → 152 tests，`OK (skipped=2)`（Windows 上符号链接与 POSIX 可执行位各跳过 1 条）。
+测试命令：`python -m unittest discover -s tests -t .`。Windows 上符号链接和 POSIX 可执行位用例会按平台跳过；不要用历史测试数量判断当前覆盖面。
 
 ---
 

@@ -3,23 +3,23 @@
 > 先说清楚边界：这里**没有新算法**（不是新的 tokenizer、不是新的 diff 算法、不是新的沙箱）。
 > 创新在**工程契约与产品形态**：让三份本来各说各话的产物，能互相对账。
 
-## 1. 一次任务，两份实验 —— 而不是一次运行一份日志
+## 1. 一次执行，两类判断 —— 而不是为回放和审计各跑一遍
 
-绝大多数可观测性工具对一次运行只输出一份"发生了什么"。这里刻意拆成两个**语义不同**的实验：
+回放与副作用审计回答两个不同问题，但不需要把 agent 启动两次。`0.3.x` 让 replaykit
+在 drygate 创建的唯一临时工作区里提供 cassette 和语言守卫；agent 的非 loopback 请求由
+drygate 离线代理记录并拒绝，不会被转发到真实上游。
 
 | | 回放（replaykit） | 观测（drygate） |
 |---|---|---|
-| 网络 | **断网**：未命中的请求直接 409，真实外网一个字节都不出 | **有网**：按策略放行/拒绝，并记录目标 |
+| 网络 | cassette 未命中直接 409；loopback 只服务已录制请求 | 记录非 loopback 尝试，但离线代理拒绝转发 |
 | 回答 | 同样的输入会不会得到同样的行为？ | 它的副作用越权了吗？ |
-| 成本 | $0 | 一次真实调用 |
+| 成本 | 回放请求 $0 | 与回放共享这一次执行 |
 | 产物 | `replay/run.json`（matched/unmatched/blocked） | `plandiff.json`（文件/网络/命令/工具） |
 
-这两件事在工程上互相冲突（一个要求"不许出网"，一个要求"记录出网"），所以**不能塞进一次执行**。
-把它们当成两个独立实验、用同一个 run id 绑起来，是这个项目最核心的取舍 —— `session.json` 里
-`execution.mode = "separate-runs"` 和 `agent_invocations = 2` 就是在明说这件事，不装成一次搞定。
-
-> 已知的下一步：合并两套钩子（`sitecustomize` + 代理）后可以做到"一次执行、两份产物"，
-> 但必须先解决代理被清除、`sitecustomize` 抢位、工作区双重复制三个坑（见 `packages/` 各自 README）。
+实现上的关键不是暴改两套 `sitecustomize`，而是明确所有权：drygate 负责工作区、文件/命令/
+代理观测；replaykit 负责离线服务器、cassette 匹配和语言守卫。回放工具事件在门禁裁定前
+合并进同一份 `plandiff.json`。因此 `session.json` 记录
+`execution.mode = "single-run"`、`agent_invocations = 1`，报告也不会把两次环境混为一谈。
 
 ## 2. 产物自带"观测覆盖率"：把盲区写进文件，而不是写进文档
 
@@ -58,7 +58,7 @@ plandiff: network entries = 1            ← 报告看起来"只有一次被拦�
 - 有未挂钩的运行时吗？（`observe.unobserved_runtimes`）
 - 这次到底跑了几次 agent？（`execution.agent_invocations`）
 
-没有这一层，三份产物放在同一个目录里也只是一堆文件名 —— 你随时可能拿 A 次的 cassette 去解释 B 次的 plandiff。`as diff runA runB` 之所以有意义，前提就是每个 run 的产物是**内部一致**的。
+没有这一层，三份产物放在同一个目录里也只是一堆文件名 —— 你随时可能拿 A 次的 cassette 去解释 B 次的 plandiff。`agentstack diff runA runB` 之所以有意义，前提就是每个 run 的产物是**内部一致**的。
 
 ## 4. 命令去重：按"观测层"判定，而不是按时间窗
 

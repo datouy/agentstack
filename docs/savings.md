@@ -17,12 +17,14 @@
 
 ## 1. 钱：只花该花的那一次
 
-`as run` 里的两次执行有明确分工：
+`agentstack run` 默认只启动一次 agent，这一次同时承担两类判断：
 
-- **replay（断网回放）**：不发任何真实请求 → **$0**；
-- **observe（有网观测）**：一次真实运行 → 这笔钱你**本来就要花**（没有它就没有副作用清单）。
+- **replay**：命中的模型请求由本地 cassette 服务，回放请求 **$0**；
+- **observe**：drygate 对同一次进程树记录文件、命令和网络尝试，其它非 loopback 请求被
+  离线代理记录后拒绝。
 
-所以「整合后会不会更贵」的答案是：**不会**。回放这一趟是白送的；如果你只需要回放，用 `--no-observe` 连那一次也省了。
+这意味着默认任务没有第二次模型调用、第二次冷启动和第二个工作区副本。若只需要回放，
+用 `--no-observe`；若只需要现场观测，用 `--no-replay`。
 
 真正的节省在**反复复现**上。算式：
 
@@ -60,14 +62,14 @@ CI 侧同理：
 
 ```
 人工审一次 agent PR：看 diff、猜它跑过什么、查有没有写 .github/   保守 20 分钟
-as verify + gate.md：等 CI（秒级）+ 读完 3 行的违规表            3 分钟
+agentstack verify + gate.md：等 CI（秒级）+ 读完 3 行的违规表      3 分钟
 ```
 
 ## 3. 体积：能进 git 的产物才叫证据
 
 - cassette 前缀折叠：**1382 KB → 115 KB（12×）**，`expanded_messages()` / `raw_body()` 负责还原；
 - 一条 5 次交互的 cassette 实测 **39 KB**；对应的事件流 `egress.jsonl` **28 KB**（≈5.6 KB/次交互）；
-- 一次 `as run` 的完整目录（含 plandiff、gate.md、日志）实测 **60–90 KB**。
+- 一次 `agentstack run` 的完整目录（含 plandiff、gate.md、日志）实测 **60–90 KB**。
 
 结论：一天的 run 记录也就是几百 KB 量级，能进仓库、能当 artifact 上传，不需要对象存储和保留策略。
 
@@ -87,7 +89,7 @@ as verify + gate.md：等 CI（秒级）+ 读完 3 行的违规表            3 
 
 1. `observations.limits` —— 我有哪些盲区（文件只覆盖工作区内、HTTPS 不解析内容、绝对路径调用看不见…）；
 2. `observations.coverage` + `N003` —— 这一次我到底看住了谁（有 node 子进程在跑 → `network_verified: false`）；
-3. `session.json → consistency.warnings` —— 这份产物和那份产物**能不能直接比**（副本目录、脏工作区、两次执行）。
+3. `session.json → consistency.warnings` —— 这份产物和那份产物**能不能直接比**（副本目录、脏工作区、未固定 commit）。
 
 没有这三条，你会得到一份"看起来一切正常"的报告，然后在事故复盘时才发现漏了东西。
 

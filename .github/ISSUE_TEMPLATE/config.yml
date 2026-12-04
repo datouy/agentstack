@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/datouy/agentstack/security/advisories/new
+    about: Report security issues privately. Do not include live credentials.
+  - name: Support boundaries
+    url: https://github.com/datouy/agentstack/blob/main/docs/compatibility.md
+    about: Check supported runtimes and known observation limits first.

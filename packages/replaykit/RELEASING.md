@@ -1,5 +1,10 @@
 # 发布流程（维护者用）
 
+> **权威发布入口已移到 monorepo 根目录。** 四个包的正式构建、版本一致性校验、
+> GitHub Release 和 PyPI Trusted Publishing 统一由
+> [`../../RELEASING.md`](../../RELEASING.md) 与根仓库 `release.yml` 管理。
+> 本文只保留 `datouy/replaykit` 独立镜像仓库的参考流程，不应单独提升版本或发布。
+
 > 现状：还没发过。分发包名是 **`agent-replaykit`** —— PyPI 上的 `replaykit`
 > 已被他人占用（鼠标键盘录制库，同名 0.2.0），所以**不要**用原名发布。
 > `import replaykit` / 命令 `replaykit` 都不变。
@@ -48,8 +53,8 @@ print([n for n in names if not n.endswith(".py")][:10])
 PY
 
 # 5) 打 tag 并推送（CI 会构建 + 发布）
-git tag -a v0.2.1 -m "agent-replaykit 0.2.1"
-git push origin v0.2.1
+git tag -a v0.2.3 -m "agent-replaykit 0.2.3"
+git push origin v0.2.3
 ```
 
 ## 2. 发布后自检

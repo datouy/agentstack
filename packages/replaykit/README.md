@@ -8,7 +8,7 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square">
   <img alt="deps" src="https://img.shields.io/badge/dependencies-0-4c1?style=flat-square">
-  <a href="https://github.com/datouy/replaykit/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/datouy/replaykit/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/datouy/agentstack/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/datouy/agentstack/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square">
 </p>
 
@@ -78,7 +78,7 @@ $ replaykit bisect --cassette demo.cassette.json --base v1.2 --head HEAD -- pyth
 ```bash
 pip install agent-replaykit                                # 装完命令仍叫 replaykit
 # 或者从源码：
-git clone https://github.com/datouy/replaykit && cd replaykit && python run.py doctor
+git clone https://github.com/datouy/agentstack && cd agentstack/packages/replaykit && python run.py doctor
 
 python -m unittest discover -s tests -t .                  # 116 个测试，约 42s
 python examples/demo/make_demo.py                          # 全流程演示，不需要任何 API key
@@ -252,7 +252,7 @@ replaykit compact --in old.cassette.json --out new.cassette.json
 ## CI：GitHub Action
 
 ```yaml
-- uses: datouy/replaykit@v1
+- uses: datouy/agentstack/packages/replaykit@v0.3.1
   with:
     suite: cassettes/
     assertions: replaykit.assertions.json
@@ -338,6 +338,7 @@ cassette.py   脱敏 + 指纹 + 前缀折叠 + 双哈希封签
 
 - **只会回答录过的请求。** prompt / 工具 schema 一改就 miss —— 这是设计不是 bug：miss 就是在告诉你「行为变了」。
 - **进程内守卫不是内核沙箱**，拦的是 Python 的 socket 层 / Node 的 net+dns 层；原生二进制直接发 raw packet 就绕过了。要强隔离请配真沙箱（容器 / firejail / E2B）。
+- **`--isolate` 拒绝符号链接**：工作区里存在 linked 文件或目录时会直接中止，因为把链接原样带进副本会让写入落到副本外。需要链接内容的项目应先物化目标文件，再运行隔离回放。
 - **Go / Rust / Java 没有等价的注入点**：只靠 HTTP 层录制与回放，硬断网要用容器。
 - **时间冻结是「可重复」而非「时间旅行」**：`datetime.now()` 不受影响（刻意不做全局 monkeypatch）。
 - **成本是录制的估计值**，离线回放实付 $0。

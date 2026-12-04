@@ -26,7 +26,7 @@
 | **运行时**按 agent / subagent / worktree 分账 | ❌ | ❌ | ❌ | ❌ | ✅ `ctx trace`，读 Claude Code 风格 transcript |
 | 结构化 handoff（A2A / OpenAI Handoffs 可读） | ❌ | ❌ | ❌ | ❌ | ✅ `ctx handoff` |
 | CI 门禁输出 PR comment / SARIF / JUnit | 仅退出码 | ❌ | 部分 | ❌ | ✅ `ctx gate`，零账号零后端 |
-| 「agent 实际看到什么」的解析视图 | ❌ | ❌ | ❌ | ❌ | ✅ `ctx explain`（含被裁原因） |
+| 「模拟加载器会选什么」的解析视图 | ❌ | ❌ | ❌ | ❌ | ⚠️ `ctx explain`（近似模拟，含被裁原因） |
 
 数据来源：Repomix README 的 `--token-count-tree` / `output.tokenBudget` / `--compress`；[aider repomap 文档](https://aider.chat/docs/repomap.html) 的 `--map-tokens` 默认 1k；[agnix](https://github.com/agent-sh/agnix) 508 ★ / 156 条规则；[claude-faf-mcp](https://github.com/Wolfe-Jam/claude-faf-mcp) 23 ★ 只做单向生成；[agentsmd/agents.md](https://github.com/agentsmd/agents.md) 25,823 ★、官网称 60k+ 项目采用。
 
@@ -125,7 +125,7 @@ budget alerts:
 warn: 1 malformed line(s) skipped (loose parsing)
 ```
 
-`ctx explain src/app.py`（差异化演示点：agent 实际看到什么，以及**为什么**被裁）：
+`ctx explain src/app.py`（演示点：按常见 scope/priority/budget 策略模拟会选什么，以及**为什么**被裁。它不是具体 agent 产品内部加载器的证明）：
 
 ```
 KEPT (in the order the loader emits them)
@@ -365,7 +365,7 @@ GitHub Actions 里最小可用：
 python -m unittest discover -s tests -t .
 ```
 
-163 个用例，覆盖 front-matter 解析、指令归一化与极性反转、冲突正/反例、过期路径与命令、vague、重复、预算、measure 归因与重复率、transcript 宽松解析、gate 三种格式（SARIF 是合法 JSON 2.1.0、JUnit 是合法 XML）、handoff、explain 过滤与裁剪、CLI 端到端（含 `python -m ctxplane` 与 `python run.py` 两条零安装路径）以及 CLI 错误边界（`--debug`）。
+测试覆盖 front-matter 解析、指令归一化与极性反转、冲突正/反例、过期路径与命令、vague、重复、预算、measure 归因与重复率、transcript 宽松解析、gate 三种格式（SARIF 是合法 JSON 2.1.0、JUnit 是合法 XML）、handoff、explain 过滤与裁剪、CLI 端到端（含 `python -m ctxplane` 与 `python run.py` 两条零安装路径）以及 CLI 错误边界（`--debug`）。不把测试数量写死在文档里。
 
 ---
 
@@ -399,10 +399,10 @@ ctxplane/
     trace.py                # transcript 宽松解析与 per-agent 分账
     gate.py                 # markdown / SARIF / JUnit / JSON 门禁
     handoff.py              # handoff.json
-    explain.py              # 「agent 实际看到什么」模拟
+    explain.py              # 按常见加载策略做近似模拟
     doctor.py               # 环境自检
     budget.py, util.py      # 预算解析、估算/glob/哈希/文本工具
-  tests/                    # 157 个 unittest
+  tests/                    # unittest 套件
   examples/demo-repo/       # 故意冲突 / 超预算的演示仓库
   docs/architecture.md
   docs/manifest-format.md

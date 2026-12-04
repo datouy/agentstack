@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a reproducible agentstack defect.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Do not paste real credentials, customer prompts, or unreviewed cassette/plandiff files.
+  - type: input
+    id: version
+    attributes:
+      label: agentstack version
+      placeholder: Output of `agentstack --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Ubuntu, Windows, macOS, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: Include Python/Node versions and the exact agentstack command.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include exit code and a sanitized session summary.
+    validations:
+      required: true

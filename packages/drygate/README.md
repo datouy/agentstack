@@ -145,7 +145,7 @@ coverage
 ```console
 $ pip install .            # 或 pipx install .
 $ drygate --version
-drygate 0.1.1
+drygate 0.1.2
 ```
 
 免安装（源码目录直接跑，推荐先试）：
@@ -164,7 +164,7 @@ $ drygate doctor
 [ok  ] tempdir   %TEMP%
 [ok  ] shims     14 wrappers, 9 real executables
 [ok  ] proxy     bound 127.0.0.1:51398 (127.0.0.1 only)
-[ok  ] drygate   version 0.1.1
+[ok  ] drygate   version 0.1.2
 
 all checks passed
 ```
@@ -201,14 +201,16 @@ $ drygate check --baseline old.json new.json --policy drygate.policy.json
 | 命令 | 作用 | 退出码 |
 |---|---|---|
 | `drygate init [--dir .]` | 生成 `drygate.policy.json` 与 `.drygateignore`；已存在则**不覆盖** | `0` 成功 / `2` 已存在或写入失败 |
-| `drygate run --policy P [--dir D] [--workdir copy\|in-place] [--json-out F] [--keep-workdir] [--max-diff-lines N] [--max-file-bytes N] [--timeout S] [--echo] [--verbose] -- CMD...` | 观测一次运行并写出 `plandiff.json` | 子进程退出码；`2` 参数/策略错误；`124` 超时 |
+| `drygate run --policy P [--dir D] [--workdir copy\|in-place] [--copy-mode auto\|reflink\|copy] [--offline-proxy] [--json-out F] [--keep-workdir] [--max-diff-lines N] [--max-file-bytes N] [--timeout S] [--echo] [--verbose] -- CMD...` | 观测一次运行并写出 `plandiff.json` | 子进程退出码；`2` 参数/策略错误；`124` 超时 |
 | `drygate check PLANDIFF [PLANDIFF] --policy P [--format markdown\|json\|sarif\|junit] [--out F] [--baseline OLD]` | 策略裁定；给两个 plandiff 即做行为 diff | `0` 通过 / `1` 有 error 级违规 / `2` 输入错误 |
 | `drygate report PLANDIFF [--no-color] [--out F]` | 人读摘要（文件 / 命令 / 网络 / 工具 / 观测上限） | `0` / `2` |
 | `drygate doctor` | 环境自检（python、git、临时目录、shim 生成与防递归、代理能否绑定） | `0` 全绿 / `1` 有失败 |
 
 `drygate run` 的两种工作区模式：
 
-- `copy`（默认）：把 `--dir` 复制到临时目录再跑，**原目录零副作用**；副作用是"复制成本"（大仓库慢）。
+- `copy`（默认）：把 `--dir` 复制到临时目录再跑，**原目录零副作用**。`--copy-mode auto`
+  先尝试 reflink / copy-on-write，再回退最多 8 个 I/O worker 的并行普通复制；
+  `reflink` 在文件系统不支持时明确失败，`copy` 使用兼容路径。
 - `in-place`：原地跑，先做快照；适合已经跑在容器里的场景。
 
 ---
@@ -368,7 +370,9 @@ drygate 的观测是 **best-effort**，由四层拼起来：Python `sitecustomiz
 
 其它已知限制：
 
-- `--workdir copy` 要复制整个工作区，超大仓库慢；`.git` / `node_modules` / `.venv` / `dist` / `build` / `*.pyc` 默认跳过，可用 `.drygateignore` / `.gitignore` 继续收窄。
+- `--workdir copy` 仍要准备工作区；reflink 可把支持文件系统上的数据复制降为写时复制，
+  NTFS 等不支持 CoW 的卷会回退并行复制。`.git` / `node_modules` / `.venv` / `dist` /
+  `build` / `*.pyc` 默认跳过，可用 `.drygateignore` / `.gitignore` 继续收窄。
 - 单文件超过 `--max-file-bytes`（默认 512 KiB）不做内容 diff，只报大小与 `truncated` 标记；超过 `--max-hash-bytes`（默认 8 MiB）不算 sha256。
 - `plandiff.json` 里内嵌 diff，超大改动请用 `--max-diff-lines` 控制体积。
 - 影响不确定的行为（时间、随机、网络）会让两次 `run` 的 `plandiff` 不完全相同——这正是要用 `--baseline` 看**新增面**而不是逐字节比对的原因。
@@ -449,7 +453,7 @@ jobs:
 ## 13. 开发与测试
 
 ```console
-$ python -m unittest discover -s tests -t . -v     # 170 tests，全绿
+$ python -m unittest discover -s tests -t . -v
 $ python run.py doctor
 ```
 
